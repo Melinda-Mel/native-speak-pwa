@@ -60,7 +60,7 @@ components:
     padding: "10px 17px"
     height: "52px"
   button-primary-hover:
-    backgroundColor: "#CA5D36"
+    backgroundColor: "#E07A52"
     textColor: "{colors.ink}"
   button-secondary:
     backgroundColor: "transparent"

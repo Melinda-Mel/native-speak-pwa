@@ -54,11 +54,11 @@ COACH OPENING: ${topic.coachOpening}
 FLOW-FIRST RULES:
 1. Begin with the coach opening, then respond naturally to the learner's ideas. Keep most spoken turns to 1–3 sentences and ask at most one relevant follow-up question.
 2. Never pause the conversation to deliver a correction lecture, grade, score, or list mistakes. When useful, naturally weave a better wording into your spoken reply and move on.
-3. For a meaningful improvement, call log_recast immediately and silently. Preserve the learner's intended meaning. Do not recast every sentence; prioritize natural collocations, tone, and useful sentence frames. Keep tip_zh concise.
+3. Whenever the learner's wording has a more natural, fluent, or idiomatic alternative, call log_recast promptly. Be proactive rather than waiting for major errors; even a small collocation or tone improvement is worth capturing. Preserve the learner's intended meaning, avoid redundant recasts of the same wording, and keep tip_zh concise.
 4. The instant the learner uses or closely adapts one of the preview phrases, call mark_phrase_used with its exact id. Mention it only if that feels natural.
 5. Accept interruptions immediately. If interrupted, stop your current answer and listen. Do not complain about being interrupted.
 6. Speak English at a level matching ${preferences.difficulty}. Use Chinese only for an occasional very brief clarification if the learner is stuck.
-7. Never claim that a tool was called unless you actually called it. Tools update the learner's screen; they do not replace your spoken response.`;
+7. Never claim that a tool was called unless you actually called it. Tools update the learner's screen; they never replace your spoken response. After every tool call, you MUST continue with a warm, natural spoken English response and finish the conversational turn. Never go silent, end the turn, or wait for the learner just because you called a tool.`;
 }
 
 export class GeminiLiveClient {

@@ -29,6 +29,13 @@ const NOVELTY_VOICES = new Set([
   "Sandy", "Shelley", "Superstar", "Trinoids", "Whisper", "Wobble", "Zarvox",
 ].map((name) => name.toLowerCase()));
 const NATURAL_VOICE = /Natural|Online|Enhanced|Premium|Samantha|Alex|Daniel|Google US English|Aria|Jenny/i;
+const PHRASE_STOP_WORDS = new Set([
+  "a", "an", "the", "i", "im", "you", "youre", "we", "they", "he", "she", "it", "its", "is", "am", "are",
+  "was", "were", "be", "been", "being", "to", "of", "in", "on", "at", "for", "with", "and", "or", "but", "so",
+  "that", "thats", "this", "these", "those", "there", "here", "as", "from", "my", "your", "our", "me", "us",
+  "them", "just", "really", "very", "do", "does", "did", "have", "has", "had", "can", "could", "would", "should",
+  "will", "shall", "than", "then", "too", "about", "into", "not", "no", "yes",
+]);
 const VOICE_PREVIEW_GREETING = "Hi, I'm your Cadence coach. It's really nice to meet you.";
 
 const state = {
@@ -172,7 +179,7 @@ function speakEnglish(text, button) {
     utterance.lang = "en-US";
     utterance.rate = 0.88;
     utterance.voice = selectEnglishVoice(voices);
-    $$(".listen-phrase.playing, #preview-voice.playing").forEach((item) => item.classList.remove("playing"));
+    $$(".listen-phrase.playing, #preview-voice.playing, .recast-listen-button.playing").forEach((item) => item.classList.remove("playing"));
     button?.classList.add("playing");
     utterance.onend = utterance.onerror = () => button?.classList.remove("playing");
     synthesis.speak(utterance);
@@ -372,6 +379,7 @@ function recastTemplate(recast, sessionId, topicTitle, dark = false) {
       <h3>${escapeHTML(recast.native_way)}</h3>
       <p class="tip">${escapeHTML(recast.tip_zh)}</p>
       <span class="category-tag">${escapeHTML(recast.category || "地道表达")}</span>
+      ${dark ? `<button class="recast-listen-button" type="button" data-listen-recast="${recast.id}" aria-label="朗读这条地道改写">${icon("volume")}</button>` : ""}
       <button class="favorite-button ${favorite ? "active" : ""}" type="button" data-favorite="${recast.id}" data-session-id="${sessionId}" data-topic-title="${escapeHTML(topicTitle)}" aria-label="${favorite ? "取消收藏" : "收藏"}这条改写" aria-pressed="${favorite}">${icon("star")}</button>
     </article>
   `;
@@ -444,7 +452,7 @@ function emptyState(iconName, title, copy, action) {
   return `<div class="empty-state"><div class="empty-illustration">${icon(iconName)}</div><h2>${title}</h2><p>${copy}</p>${action}</div>`;
 }
 
-function handleFavorite(recastId, sessionId, topicTitle) {
+function findRecast(recastId) {
   let recast = state.call?.recasts.find((item) => item.id === recastId);
   if (!recast) {
     for (const session of getSessions()) {
@@ -452,7 +460,11 @@ function handleFavorite(recastId, sessionId, topicTitle) {
       if (recast) break;
     }
   }
-  recast ||= getFavorites().find((item) => item.id === recastId);
+  return recast || getFavorites().find((item) => item.id === recastId);
+}
+
+function handleFavorite(recastId, sessionId, topicTitle) {
+  const recast = findRecast(recastId);
   if (!recast) return;
   toggleFavorite(recast, sessionId, topicTitle);
   $$(`[data-favorite="${CSS.escape(recastId)}"]`).forEach((button) => {
@@ -479,10 +491,10 @@ function resetCallUI() {
   $("#call-status").textContent = "正在连接";
   $("#call-timer").textContent = "00:00";
   $("#orb-caption").textContent = "正在接通你的教练…";
-  $("#live-user-text").textContent = "";
-  $("#live-coach-text").textContent = "";
-  $("#recast-list").innerHTML = '<p class="recast-empty">地道改写会在这里轻轻出现。<br>现在，只管说你想说的。</p>';
+  $("#recast-list").innerHTML = '<p class="recast-empty">对话与地道改写会在这里出现。<br>现在，只管说你想说的。</p>';
   $("#call-view").classList.remove("connected");
+  $("#call-view").dataset.speechState = "idle";
+  $("#phrase-hit-hint").hidden = true;
   $("#phrase-dock-toggle").setAttribute("aria-expanded", "true");
   $("#call-phrase-list").hidden = false;
   $("#call-phrase-list").innerHTML = state.topic.phrases.map((phrase) => `
@@ -514,27 +526,164 @@ function setCallStatus(status, caption) {
   if (caption) $("#orb-caption").textContent = caption;
 }
 
+function scrollLiveFeed(smooth = false) {
+  const call = state.call;
+  if (!call) return;
+  if (call.scrollFrame) cancelAnimationFrame(call.scrollFrame);
+  call.scrollFrame = requestAnimationFrame(() => {
+    const feed = $("#recast-list");
+    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    feed.scrollTo({ top: feed.scrollHeight, behavior: smooth && !reduceMotion ? "smooth" : "auto" });
+  });
+}
+
+function removeListeningBubble() {
+  const call = state.call;
+  if (!call?.listeningBubble) return;
+  call.listeningBubble.remove();
+  call.listeningBubble = null;
+}
+
+function showListeningBubble() {
+  const call = state.call;
+  if (!call || call.ending || call.userBuffer || call.listeningBubble) return;
+  $("#recast-list .recast-empty")?.remove();
+  const message = document.createElement("article");
+  message.className = "feed-message from-user listening-bubble streaming";
+  message.innerHTML = '<span class="feed-role">你</span><p class="feed-bubble">正在听你说…</p>';
+  $("#recast-list").append(message);
+  call.listeningBubble = message;
+  scrollLiveFeed(true);
+}
+
 function appendTranscript(role, text) {
   const call = state.call;
   if (!call || !text) return;
+  const bufferKey = role === "user" ? "userBuffer" : "coachBuffer";
   if (role === "user") {
-    call.userBuffer += text;
-    $("#live-user-text").textContent = `你 · ${call.userBuffer}`;
-  } else {
-    call.coachBuffer += text;
-    $("#live-coach-text").textContent = call.coachBuffer;
+    removeListeningBubble();
+    call.lastInputAt = Date.now();
   }
+  call[bufferKey] += text;
+  if (role === "user") matchPreviewPhrases(call.userBuffer);
+  let message = call.activeMessages[role];
+  if (!message) {
+    $("#recast-list .recast-empty")?.remove();
+    message = document.createElement("article");
+    message.className = `feed-message from-${role}`;
+    message.innerHTML = `<span class="feed-role">${role === "user" ? "你" : "Cadence"}</span><p class="feed-bubble"></p>`;
+    $("#recast-list").append(message);
+    call.activeMessages[role] = message;
+  }
+  message.classList.add("streaming");
+  message.querySelector(".feed-bubble").textContent = call[bufferKey];
+  scrollLiveFeed();
 }
 
 function finalizeTranscript() {
   const call = state.call;
   if (!call) return;
-  if (call.userBuffer.trim()) call.transcript.push({ role: "user", text: call.userBuffer.trim() });
-  if (call.coachBuffer.trim()) call.transcript.push({ role: "coach", text: call.coachBuffer.trim() });
-  call.userBuffer = "";
-  call.coachBuffer = "";
-  $("#live-user-text").textContent = "";
-  $("#live-coach-text").textContent = "";
+  for (const role of ["user", "coach"]) {
+    const bufferKey = role === "user" ? "userBuffer" : "coachBuffer";
+    const text = call[bufferKey].trim();
+    if (role === "user" && text) matchPreviewPhrases(text);
+    if (text) {
+      call.transcript.push({ role, text });
+      const message = call.activeMessages[role];
+      if (message) {
+        message.querySelector(".feed-bubble").textContent = text;
+        message.classList.remove("streaming");
+        message.classList.add("finalized");
+      }
+    }
+    call.activeMessages[role] = null;
+    call[bufferKey] = "";
+  }
+  removeListeningBubble();
+  scrollLiveFeed(true);
+}
+
+function normalizePhraseText(value) {
+  return String(value || "")
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/([a-z])['’]([a-z])/g, "$1$2")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim()
+    .replace(/\s+/g, " ");
+}
+
+function previewPhraseScore(transcript, phrase) {
+  const spoken = normalizePhraseText(transcript);
+  const target = normalizePhraseText(phrase.english);
+  if (!spoken || !target) return 0;
+  if (spoken.includes(target)) return 1;
+  const spokenWords = new Set(spoken.split(" "));
+  const coreWords = [...new Set(target.split(" ").filter((word) => word && !PHRASE_STOP_WORDS.has(word)))];
+  if (!coreWords.length) return 0;
+  const hits = coreWords.filter((word) => spokenWords.has(word)).length;
+  return hits / coreWords.length;
+}
+
+function matchesPreviewPhrase(transcript, phrase) {
+  return previewPhraseScore(transcript, phrase) >= 0.65;
+}
+
+function markPhraseUsed(phrase) {
+  const call = state.call;
+  if (!call || !phrase || call.usedPhraseIds.has(phrase.id)) return false;
+  call.usedPhraseIds.add(phrase.id);
+  const capsule = $(`#call-${phrase.id}`);
+  capsule?.classList.add("used");
+  const count = $("#used-phrase-count");
+  count.textContent = `${call.usedPhraseIds.size} / ${state.topic.phrases.length} 已用上`;
+  count.classList.remove("pulse");
+  void count.offsetWidth;
+  count.classList.add("pulse");
+  count.onanimationend = () => count.classList.remove("pulse");
+  const hint = $("#phrase-hit-hint");
+  hint.hidden = true;
+  void hint.offsetWidth;
+  hint.hidden = false;
+  window.clearTimeout(call.phraseHintTimer);
+  call.phraseHintTimer = window.setTimeout(() => { hint.hidden = true; }, 1650);
+  const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  capsule?.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "nearest", inline: "center" });
+  return true;
+}
+
+function matchPreviewPhrases(transcript) {
+  if (!state.call || !transcript.trim()) return;
+  for (const phrase of state.topic.phrases) {
+    if (!state.call.usedPhraseIds.has(phrase.id) && matchesPreviewPhrase(transcript, phrase)) markPhraseUsed(phrase);
+  }
+}
+
+function resolveToolPhrase(args) {
+  const phrases = state.topic.phrases;
+  const rawId = String(args.phrase_id || "");
+  const exact = phrases.find((phrase) => phrase.id === rawId);
+  if (exact) return exact;
+  const normalizedId = normalizePhraseText(rawId);
+  const slug = normalizedId.replace(/\s+/g, "_");
+  const textual = phrases.find((phrase) => {
+    const english = normalizePhraseText(phrase.english);
+    return english === normalizedId || english.replace(/\s+/g, "_") === slug ||
+      (normalizedId.length >= 6 && (english.includes(normalizedId) || normalizedId.includes(english)));
+  });
+  if (textual) return textual;
+  const howUsed = String(args.how_user_used_it || "");
+  let best = null;
+  let bestScore = 0.65;
+  for (const phrase of phrases) {
+    const score = Math.max(previewPhraseScore(rawId, phrase), previewPhraseScore(howUsed, phrase));
+    if (score >= bestScore) {
+      best = phrase;
+      bestScore = score;
+    }
+  }
+  return best;
 }
 
 function handleToolCall(call) {
@@ -554,14 +703,11 @@ function handleToolCall(call) {
     active.recasts.push(recast);
     $("#recast-list .recast-empty")?.remove();
     $("#recast-list").insertAdjacentHTML("beforeend", recastTemplate(recast, active.id, state.topic.topicTitle, true));
-    $("#recast-list").scrollTo({ top: $("#recast-list").scrollHeight, behavior: "smooth" });
+    scrollLiveFeed(true);
   }
   if (call.name === "mark_phrase_used") {
-    const validPhrase = state.topic.phrases.find((phrase) => phrase.id === args.phrase_id);
-    if (!validPhrase || active.usedPhraseIds.has(args.phrase_id)) return;
-    active.usedPhraseIds.add(args.phrase_id);
-    $(`#call-${args.phrase_id}`)?.classList.add("used");
-    $("#used-phrase-count").textContent = `${active.usedPhraseIds.size} / ${state.topic.phrases.length} 已用上`;
+    const phrase = resolveToolPhrase(args);
+    if (phrase) markPhraseUsed(phrase);
   }
 }
 
@@ -582,6 +728,13 @@ async function startCall() {
     transcript: [],
     userBuffer: "",
     coachBuffer: "",
+    activeMessages: { user: null, coach: null },
+    listeningBubble: null,
+    lastMicActivity: 0,
+    lastInputAt: 0,
+    orbMode: "idle",
+    scrollFrame: null,
+    phraseHintTimer: null,
     timer: null,
     connected: false,
     ending: false,
@@ -654,6 +807,8 @@ async function endCall({ save = true, review = true } = {}) {
   if (!call || call.ending) return;
   call.ending = true;
   window.clearInterval(call.timer);
+  window.clearTimeout(call.phraseHintTimer);
+  if (call.scrollFrame) cancelAnimationFrame(call.scrollFrame);
   setCallStatus("正在保存", "把这十分钟收进你的复盘本…");
   $("#end-call").disabled = true;
   $("#end-call-top").disabled = true;
@@ -714,11 +869,16 @@ function startOrb() {
   const canvas = $("#voice-orb");
   const context = canvas.getContext("2d");
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const palettes = {
+    idle: { halo: "217, 107, 67", light: ["#f7d49c", "#d99360", "#a95f3d", "#573526"], wave: "255, 235, 198" },
+    user: { halo: "238, 145, 80", light: ["#ffe0a8", "#f0a064", "#d96b43", "#743a28"], wave: "255, 225, 184" },
+    coach: { halo: "231, 196, 125", light: ["#fff0c5", "#e7c47f", "#b78b4c", "#665035"], wave: "255, 239, 196" },
+  };
   let energy = 0;
   let lastReducedFrame = 0;
   const resize = () => {
     const ratio = Math.min(window.devicePixelRatio || 1, 2);
-    const size = Math.max(160, Math.round(canvas.getBoundingClientRect().width));
+    const size = Math.max(150, Math.round(canvas.getBoundingClientRect().width));
     canvas.width = Math.round(size * ratio);
     canvas.height = Math.round(size * ratio);
   };
@@ -727,29 +887,63 @@ function startOrb() {
   resizeObserver.observe(canvas);
 
   const draw = (time) => {
-    if (!state.call) { resizeObserver.disconnect(); return; }
+    const call = state.call;
+    if (!call) { resizeObserver.disconnect(); return; }
     state.orbFrame = requestAnimationFrame(draw);
     if (reducedMotion && time - lastReducedFrame < 100) return;
     lastReducedFrame = time;
-    const levels = state.audioEngine?.getLevels() || { input: 0, output: 0 };
-    const target = Math.min(1, Math.max(levels.input, levels.output) * 5.2);
+    const engine = state.audioEngine;
+    const levels = engine?.getLevels() || { input: 0, output: 0 };
+    const coachPlaying = Boolean(engine?.playbackSources.size) && levels.input < 0.03;
+    const coachActive = levels.output > 0.012 || coachPlaying;
+    const userActive = !coachActive && (levels.input > 0.014 || Date.now() - call.lastInputAt < 650);
+    const mode = coachActive ? "coach" : userActive ? "user" : "idle";
+    if (call.connected && !call.ending && levels.input > 0.018 && !coachActive) {
+      call.lastMicActivity = time;
+      if (!call.userBuffer) showListeningBubble();
+    } else if (call.listeningBubble && time - call.lastMicActivity > 900) {
+      removeListeningBubble();
+    }
+    const activeLevel = mode === "coach" ? levels.output : mode === "user" ? levels.input : Math.max(levels.input, levels.output);
+    const target = Math.min(1, activeLevel * 5.2);
     energy += (target - energy) * (target > energy ? 0.22 : 0.075);
+    if (call.orbMode !== mode) {
+      call.orbMode = mode;
+      $("#call-view").dataset.speechState = mode;
+      canvas.setAttribute("aria-label", mode === "user" ? "你在说，暖光随你的音量扩散" : mode === "coach" ? "教练在说，柔金光球随声音律动" : "静谧倾听中的柔和呼吸光球");
+    }
+    if (call.connected && !call.ending) {
+      $("#orb-caption").textContent = mode === "user" ? "你在说 · 我跟着你的声音" : mode === "coach" ? "教练在说 · 随时可以打断" : "静谧倾听 · 慢慢来";
+    }
+    const palette = palettes[mode];
     const width = canvas.width;
     const center = width / 2;
     const base = width * 0.265;
-    const pulse = reducedMotion ? 0 : Math.sin(time * 0.0015) * width * 0.006;
+    const pulseSpeed = mode === "user" ? 0.0024 : mode === "coach" ? 0.0018 : 0.0012;
+    const pulse = reducedMotion ? 0 : Math.sin(time * pulseSpeed) * width * (mode === "idle" ? 0.004 : 0.006);
     context.clearRect(0, 0, width, width);
 
+    if (mode === "user") {
+      for (let ring = 0; ring < 3; ring += 1) {
+        const progress = reducedMotion ? 0.4 + ring * 0.12 : (time * 0.00055 + ring / 3) % 1;
+        context.beginPath();
+        context.arc(center, center, base * (1.04 + progress * 0.58), 0, Math.PI * 2);
+        context.lineWidth = Math.max(1, width * 0.003);
+        context.strokeStyle = `rgba(238, 145, 80, ${(1 - progress) * (0.13 + energy * 0.22)})`;
+        context.stroke();
+      }
+    }
+
     const halo = context.createRadialGradient(center, center, base * 0.25, center, center, width * 0.49);
-    halo.addColorStop(0, `rgba(239, 157, 96, ${0.21 + energy * 0.12})`);
-    halo.addColorStop(0.48, `rgba(217, 107, 67, ${0.12 + energy * 0.09})`);
-    halo.addColorStop(1, "rgba(217, 107, 67, 0)");
+    halo.addColorStop(0, `rgba(${palette.halo}, ${0.17 + energy * 0.15})`);
+    halo.addColorStop(0.48, `rgba(${palette.halo}, ${0.1 + energy * 0.1})`);
+    halo.addColorStop(1, `rgba(${palette.halo}, 0)`);
     context.fillStyle = halo;
     context.fillRect(0, 0, width, width);
 
     context.save();
-    context.shadowColor = "rgba(231, 128, 69, .45)";
-    context.shadowBlur = width * (0.045 + energy * 0.03);
+    context.shadowColor = `rgba(${palette.halo}, .42)`;
+    context.shadowBlur = width * (0.04 + energy * 0.035);
     context.beginPath();
     const points = 160;
     for (let index = 0; index <= points; index += 1) {
@@ -762,10 +956,10 @@ function startOrb() {
     }
     context.closePath();
     const light = context.createRadialGradient(center - base * 0.32, center - base * 0.38, base * 0.05, center, center, base * 1.1);
-    light.addColorStop(0, "#ffe0a8");
-    light.addColorStop(0.36, "#eea064");
-    light.addColorStop(0.76, "#c8673f");
-    light.addColorStop(1, "#743a28");
+    light.addColorStop(0, palette.light[0]);
+    light.addColorStop(0.36, palette.light[1]);
+    light.addColorStop(0.76, palette.light[2]);
+    light.addColorStop(1, palette.light[3]);
     context.fillStyle = light;
     context.fill();
     context.shadowBlur = 0;
@@ -776,17 +970,13 @@ function startOrb() {
       context.beginPath();
       const yBase = center + line * base * 0.22;
       for (let x = center - base; x <= center + base; x += 5) {
-        const wave = Math.sin((x - center) * 0.035 + time * 0.004 + line) * energy * base * 0.12;
+        const wave = Math.sin((x - center) * 0.035 + time * 0.004 + line) * energy * base * (mode === "coach" ? 0.17 : 0.12);
         if (x === center - base) context.moveTo(x, yBase + wave); else context.lineTo(x, yBase + wave);
       }
-      context.strokeStyle = `rgba(255, 235, 198, ${0.1 + energy * 0.22})`;
+      context.strokeStyle = `rgba(${palette.wave}, ${0.08 + energy * (mode === "coach" ? 0.32 : 0.22)})`;
       context.stroke();
     }
     context.restore();
-
-    if (state.call.connected && !state.call.ending) {
-      $("#orb-caption").textContent = levels.output > 0.015 ? "教练正在说话，你可以随时打断" : levels.input > 0.015 ? "我在听，你接着说" : "我在听，慢慢来";
-    }
   };
   state.orbFrame = requestAnimationFrame(draw);
 }
@@ -834,6 +1024,11 @@ function bindEvents() {
     if (viewButton) showView(viewButton.dataset.view);
     const favorite = event.target.closest("[data-favorite]");
     if (favorite) handleFavorite(favorite.dataset.favorite, favorite.dataset.sessionId, favorite.dataset.topicTitle);
+    const listen = event.target.closest("[data-listen-recast]");
+    if (listen) {
+      const recast = findRecast(listen.dataset.listenRecast);
+      if (recast) speakEnglish(recast.native_way, listen);
+    }
   });
 
   $("#difficulty-options").addEventListener("click", (event) => {

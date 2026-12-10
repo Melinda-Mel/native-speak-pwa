@@ -190,19 +190,16 @@
         <span>今天的预习句</span><span id="used-phrase-count">0 / 0 已用上</span><svg class="icon"><use href="#i-chevron"/></svg>
       </button>
       <div id="call-phrase-list" class="call-phrase-list"></div>
+      <span id="phrase-hit-hint" class="phrase-hit-hint" role="status" hidden>用上地道表达 +1</span>
     </div>
     <div class="call-main">
       <div class="orb-stage">
         <canvas id="voice-orb" width="560" height="560" aria-label="随声音呼吸的暖光球体"></canvas>
         <p id="orb-caption">正在接通你的教练…</p>
       </div>
-      <div class="live-transcript" aria-live="polite" aria-atomic="false">
-        <p id="live-user-text" class="user-transcript"></p>
-        <p id="live-coach-text" class="coach-transcript"></p>
-      </div>
-      <section class="recast-stream" aria-labelledby="recast-heading">
-        <div class="recast-heading-row"><h2 id="recast-heading">地道改写</h2><span>不打断，只轻轻记下</span></div>
-        <div id="recast-list" class="recast-list" aria-live="polite"></div>
+      <section class="recast-stream live-feed-stream" aria-labelledby="recast-heading">
+        <div class="recast-heading-row"><h2 id="recast-heading">实时互动</h2><span>对话与地道改写会留在这里</span></div>
+        <div id="recast-list" class="recast-list live-feed" aria-live="polite" aria-atomic="false"></div>
       </section>
     </div>
     <div class="call-controls">
