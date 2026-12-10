@@ -202,8 +202,45 @@ function speakEnglish(text, button) {
 
 function setVoicePreviewButton(label, disabled = false) {
   const button = $("#preview-voice");
+  if (!button) return;
   button.disabled = disabled;
   button.innerHTML = `${icon("play")}${label}`;
+}
+
+const COACH_VOICE_CACHE_LIMIT = 40;
+const coachVoiceAudioCache = new Map();
+const COACH_VOICE_INSTRUCTION = "Read the English sentence in the user's message aloud exactly as written, in a warm, natural native-speaker tone. Never greet, ask a question, translate, explain, comment, or add any extra words. Speak that one sentence only, then finish the turn.";
+
+function cacheCoachVoiceAudio(cacheKey, samples) {
+  if (!samples?.length) return;
+  coachVoiceAudioCache.delete(cacheKey);
+  coachVoiceAudioCache.set(cacheKey, samples);
+  while (coachVoiceAudioCache.size > COACH_VOICE_CACHE_LIMIT) {
+    coachVoiceAudioCache.delete(coachVoiceAudioCache.keys().next().value);
+  }
+}
+
+function mergeCoachVoiceChunks(chunks) {
+  const total = chunks.reduce((sum, chunk) => sum + chunk.length, 0);
+  const merged = new Float32Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.length;
+  }
+  return merged;
+}
+
+function createCoachVoiceContext() {
+  const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+  if (!AudioContextClass) return null;
+  let context;
+  try {
+    context = new AudioContextClass({ latencyHint: "interactive" });
+  } catch {
+    return null;
+  }
+  return { context, resumePromise: context.resume().catch(() => {}) };
 }
 
 async function stopVoicePreview(preview = state.voicePreview) {
@@ -218,65 +255,69 @@ async function stopVoicePreview(preview = state.voicePreview) {
     try { source.disconnect(); } catch { }
   }
   preview.sources.clear();
-  if (preview.context.state !== "closed") {
+  if (preview.context?.state !== "closed") {
     try { await preview.context.close(); } catch { }
   }
-  if (isCurrent) setVoicePreviewButton("试听教练音色");
+  if (preview.button) preview.button.classList.remove("playing");
+  if (isCurrent && preview.isSettingsPreview) setVoicePreviewButton("试听教练音色");
 }
 
-function playVoicePreviewAudio(preview, base64) {
-  if (state.voicePreview !== preview || preview.context.state === "closed") return;
+function playCoachVoiceSamples(preview, samples, { lead = 0.04 } = {}) {
+  if (!samples.length || state.voicePreview !== preview || preview.context.state === "closed") return;
   try {
-    const samples = base64ToFloat32(base64);
-    if (!samples.length) return;
     const buffer = preview.context.createBuffer(1, samples.length, 24000);
     buffer.copyToChannel(samples, 0);
     const source = preview.context.createBufferSource();
     source.buffer = buffer;
     source.connect(preview.context.destination);
     const now = preview.context.currentTime;
-    const startAt = preview.nextPlayTime > now ? preview.nextPlayTime : now + 0.04;
+    const startAt = preview.nextPlayTime > now ? preview.nextPlayTime : now + lead;
     preview.nextPlayTime = startAt + buffer.duration;
     preview.receivedAudio = true;
     preview.sources.add(source);
     source.addEventListener("ended", () => {
       preview.sources.delete(source);
-      source.disconnect();
+      try { source.disconnect(); } catch { }
       if (preview.turnComplete && !preview.sources.size) void stopVoicePreview(preview);
     }, { once: true });
     source.start(startAt);
   } catch {
-    showToast("音色音频播放失败，请重试。");
+    showToast("教练语音播放失败，请重试。");
     void stopVoicePreview(preview);
   }
 }
 
-async function previewCoachVoice() {
-  if (state.voicePreview) return;
-  const button = $("#preview-voice");
-  const apiKey = $("#api-key-input").value.trim() || getApiKey();
-  if (!apiKey) {
-    showToast("填入 API Key 可试听真实教练音色，当前使用自然系统语音。");
-    speakEnglish(VOICE_PREVIEW_GREETING, button);
-    return;
-  }
-  const AudioContextClass = window.AudioContext || window.webkitAudioContext;
-  if (!AudioContextClass) {
-    showToast("当前浏览器无法播放教练音色，请使用最新版 Safari。");
-    return;
-  }
+async function fallbackToSystemVoice(preview, text, button) {
+  if (state.voicePreview !== preview) return;
+  await stopVoicePreview(preview);
+  speakEnglish(text, button);
+}
+
+async function speakWithCoachVoice(text, button, { apiKey, model, voice, isSettingsPreview = false } = {}) {
+  const phrase = String(text || "").trim();
+  if (!phrase) return;
+  const resolvedApiKey = String(apiKey || $("#api-key-input")?.value.trim() || getApiKey() || "").trim();
+  const resolvedModel = model || state.preferences.model;
+  const resolvedVoice = voice || state.preferences.voice;
+  if (state.voicePreview) await stopVoicePreview();
   window.speechSynthesis?.cancel();
-  button.classList.remove("playing");
-  let context;
-  try {
-    context = new AudioContextClass({ latencyHint: "interactive" });
-  } catch {
-    showToast("音频初始化失败，请重试。");
+  const cacheKey = `${resolvedModel}::${resolvedVoice}::${phrase}`;
+  const cached = coachVoiceAudioCache.get(cacheKey);
+  const useSystemVoice = () => speakEnglish(phrase, button);
+  if (!cached && (!resolvedApiKey || state.call)) {
+    if (isSettingsPreview && !resolvedApiKey) showToast("填入 API Key 可试听真实教练音色，当前使用自然系统语音。");
+    useSystemVoice();
     return;
   }
-  const resumePromise = context.resume();
+  const audioSetup = createCoachVoiceContext();
+  if (!audioSetup) {
+    if (isSettingsPreview) showToast("当前浏览器无法播放教练音色，请使用最新版 Safari。");
+    useSystemVoice();
+    return;
+  }
   const preview = {
-    context,
+    context: audioSetup.context,
+    resumePromise: audioSetup.resumePromise,
     live: null,
     sources: new Set(),
     nextPlayTime: 0,
@@ -285,55 +326,96 @@ async function previewCoachVoice() {
     connected: false,
     stopping: false,
     timeout: null,
+    button: button || null,
+    isSettingsPreview,
+    chunks: [],
+    cacheKey,
   };
   state.voicePreview = preview;
-  setVoicePreviewButton("正在连接教练音色…", true);
+  button?.classList.add("playing");
+  if (isSettingsPreview) setVoicePreviewButton("正在连接教练音色…", true);
+  await preview.resumePromise;
+  if (state.voicePreview !== preview) return;
+  if (cached) {
+    preview.turnComplete = true;
+    if (isSettingsPreview) setVoicePreviewButton("正在播放教练音色…", true);
+    playCoachVoiceSamples(preview, cached, { lead: 0 });
+    if (!preview.sources.size) void stopVoicePreview(preview);
+    return;
+  }
   preview.timeout = window.setTimeout(() => {
     if (state.voicePreview !== preview) return;
-    showToast("音色试听响应超时，请检查网络或切换模型后重试。");
-    void stopVoicePreview(preview);
+    showToast("教练语音响应超时，已切换系统语音。");
+    void fallbackToSystemVoice(preview, phrase, button);
   }, 20000);
-  const live = new GeminiLiveClient(apiKey, {
+  const live = new GeminiLiveClient(resolvedApiKey, {
     onReady: () => {
       if (state.voicePreview !== preview) return;
       preview.connected = true;
-      setVoicePreviewButton("正在播放教练音色…", true);
-      preview.live?.sendClientContent(`Please say exactly this one warm greeting and nothing else: "${VOICE_PREVIEW_GREETING}"`);
+      if (isSettingsPreview) setVoicePreviewButton("正在播放教练音色…", true);
+      preview.live?.sendClientContent(`Read this English sentence aloud exactly as written, word for word, and add nothing else: ${JSON.stringify(phrase)}`);
     },
-    onAudio: (audio) => playVoicePreviewAudio(preview, audio),
+    onAudio: (audio) => {
+      if (state.voicePreview !== preview) return;
+      let samples;
+      try {
+        samples = base64ToFloat32(audio);
+      } catch {
+        return;
+      }
+      if (!samples.length) return;
+      preview.chunks.push(samples);
+      playCoachVoiceSamples(preview, samples);
+    },
     onTurnComplete: () => {
       if (state.voicePreview !== preview) return;
+      window.clearTimeout(preview.timeout);
       preview.turnComplete = true;
       preview.live?.close();
-      if (!preview.receivedAudio) showToast("教练已回复，但没有收到音频，请切换模型后重试。");
+      if (preview.chunks.length) cacheCoachVoiceAudio(preview.cacheKey, mergeCoachVoiceChunks(preview.chunks));
+      if (!preview.receivedAudio) {
+        showToast("教练没有返回音频，已切换系统语音。");
+        void fallbackToSystemVoice(preview, phrase, button);
+        return;
+      }
       if (!preview.sources.size) void stopVoicePreview(preview);
     },
     onError: (error) => {
       if (preview.connected && state.voicePreview === preview) showToast(error.message);
     },
     onClose: ({ manual }) => {
-      if (!manual && state.voicePreview === preview) {
-        if (!preview.turnComplete) showToast("音色试听连接中断，请重试。");
-        void stopVoicePreview(preview);
+      if (!manual && state.voicePreview === preview && !preview.turnComplete) {
+        showToast("教练语音连接中断，已切换系统语音。");
+        void fallbackToSystemVoice(preview, phrase, button);
       }
     },
   });
   preview.live = live;
   try {
     await Promise.all([
-      resumePromise,
+      preview.resumePromise,
       live.connect({
-        model: $("#model-select").value,
-        voice: $("#voice-select").value,
+        model: resolvedModel,
+        voice: resolvedVoice,
         topic: state.topic,
         preferences: state.preferences,
-        systemInstruction: "You are Cadence, an English speaking coach recording a voice preview. Speak one short, warm, natural English greeting. Do not ask a question, teach, add explanations, or call a tool.",
+        systemInstruction: COACH_VOICE_INSTRUCTION,
       }),
     ]);
   } catch (error) {
-    if (state.voicePreview === preview) showToast(error.message || "音色试听连接失败，请重试。");
-    await stopVoicePreview(preview);
+    if (state.voicePreview !== preview) return;
+    showToast(error.message || "教练语音连接失败，已切换系统语音。");
+    await fallbackToSystemVoice(preview, phrase, button);
   }
+}
+
+function previewCoachVoice() {
+  void speakWithCoachVoice(VOICE_PREVIEW_GREETING, $("#preview-voice"), {
+    apiKey: $("#api-key-input").value.trim() || getApiKey(),
+    model: $("#model-select").value,
+    voice: $("#voice-select").value,
+    isSettingsPreview: true,
+  });
 }
 
 function fillSettings() {
@@ -379,7 +461,7 @@ function recastTemplate(recast, sessionId, topicTitle, dark = false) {
       <h3>${escapeHTML(recast.native_way)}</h3>
       <p class="tip">${escapeHTML(recast.tip_zh)}</p>
       <span class="category-tag">${escapeHTML(recast.category || "地道表达")}</span>
-      ${dark ? `<button class="recast-listen-button" type="button" data-listen-recast="${recast.id}" aria-label="朗读这条地道改写">${icon("volume")}</button>` : ""}
+      <button class="recast-listen-button" type="button" data-listen-recast="${recast.id}" aria-label="朗读这条地道改写">${icon("volume")}</button>
       <button class="favorite-button ${favorite ? "active" : ""}" type="button" data-favorite="${recast.id}" data-session-id="${sessionId}" data-topic-title="${escapeHTML(topicTitle)}" aria-label="${favorite ? "取消收藏" : "收藏"}这条改写" aria-pressed="${favorite}">${icon("star")}</button>
     </article>
   `;
@@ -1061,7 +1143,7 @@ function bindEvents() {
     const listen = event.target.closest("[data-listen-recast]");
     if (listen) {
       const recast = findRecast(listen.dataset.listenRecast);
-      if (recast) speakEnglish(recast.native_way, listen);
+      if (recast) void speakWithCoachVoice(recast.native_way, listen);
     }
   });
 
@@ -1090,7 +1172,10 @@ function bindEvents() {
       $(`#phrase-detail-${toggle.dataset.phraseToggle}`).hidden = expanded;
     }
     const listen = event.target.closest("[data-listen-phrase]");
-    if (listen) speakEnglish(state.topic.phrases[Number(listen.dataset.listenPhrase)].example, listen);
+    if (listen) {
+      const phrase = state.topic.phrases[Number(listen.dataset.listenPhrase)];
+      if (phrase) void speakWithCoachVoice(phrase.example, listen);
+    }
   });
   $("#start-call").addEventListener("click", startCall);
   $("#end-call").addEventListener("click", () => void endCall());
