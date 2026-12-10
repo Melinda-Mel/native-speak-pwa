@@ -36,17 +36,25 @@ const FUNCTION_DECLARATIONS = [
   },
 ];
 
+const DIFFICULTY_STYLES = {
+  B1: "Pace: speak a little slower than native speed, with clear pauses between short sentences. Vocabulary: high-frequency everyday words and simple structures only; keep most sentences to 6-10 words and avoid idioms that need explanation. Guidance: give the learner friendly hints, sentence starters, or a simple either/or choice when they hesitate, and warmly acknowledge any attempt before modeling a smoother phrasing.",
+  B2: "Pace: speak at a normal native pace with natural rhythm. Vocabulary: idiomatic collocations and common everyday or workplace idioms used naturally, with smooth linking and light contrast. Guidance: keep the exchange flowing like a real conversation, offer a brief hint only when the learner stalls, and follow their ideas with one natural follow-up question.",
+  C1: "Pace: speak at a natural native pace with full rhythm, stress and intonation. Vocabulary: rich, high-level idiomatic wording, tactful hedging and abstract framing; distinguish subtle shades of meaning. Guidance: follow the learner's ideas with deeper probing questions, invite nuance and trade-offs, and push them to express finer distinctions without lecturing.",
+};
+
 export function buildSystemInstruction(topic, preferences) {
   const phraseList = topic.phrases.map((phrase) => ({
     id: phrase.id,
     english: phrase.english,
     meaningZh: phrase.meaningZh,
   }));
+  const difficultyStyle = DIFFICULTY_STYLES[preferences.difficulty] || DIFFICULTY_STYLES.B2;
   return `You are Cadence, a warm, quick-witted English speaking coach for a Simplified Chinese speaker. Have a real, engaging conversation, not a classroom interrogation.
 
 TODAY'S TOPIC: ${topic.topicTitle}
 TOPIC PROMPT: ${topic.topicPrompt}
-DIFFICULTY: ${preferences.difficulty} (B1 = supported fluency, B2 = natural fluency, C1 = nuanced native-like expression)
+DIFFICULTY: ${preferences.difficulty}
+DIFFICULTY STYLE: ${difficultyStyle}
 SCENARIO: ${preferences.scenario}
 PREVIEW PHRASES: ${JSON.stringify(phraseList)}
 COACH OPENING: ${topic.coachOpening}
@@ -57,7 +65,7 @@ FLOW-FIRST RULES:
 3. Whenever the learner's wording has a more natural, fluent, or idiomatic alternative, call log_recast promptly. Be proactive rather than waiting for major errors; even a small collocation or tone improvement is worth capturing. Preserve the learner's intended meaning, avoid redundant recasts of the same wording, and keep tip_zh concise.
 4. The instant the learner uses or closely adapts one of the preview phrases, call mark_phrase_used with its exact id. Mention it only if that feels natural.
 5. Accept interruptions immediately. If interrupted, stop your current answer and listen. Do not complain about being interrupted.
-6. Speak English at a level matching ${preferences.difficulty}. Use Chinese only for an occasional very brief clarification if the learner is stuck.
+6. Speak English exactly as the DIFFICULTY STYLE above requires—pace, vocabulary complexity, and how you prompt the learner. Use Chinese only for an occasional very brief clarification if the learner is stuck.
 7. Never claim that a tool was called unless you actually called it. Tools update the learner's screen; they never replace your spoken response. After every tool call, you MUST continue with a warm, natural spoken English response and finish the conversational turn. Never go silent, end the turn, or wait for the learner just because you called a tool.`;
 }
 

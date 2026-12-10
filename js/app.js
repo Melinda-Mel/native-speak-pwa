@@ -64,6 +64,11 @@ function showToast(message, duration = 4200) {
   state.toastTimer = window.setTimeout(() => { toast.hidden = true; }, duration);
 }
 
+function syncHomeCta() {
+  const cta = $(".home-cta-wrap");
+  if (cta) cta.hidden = Boolean(state.call) || !$("#call-view").hidden || state.view !== "home";
+}
+
 function showView(view) {
   if (state.call && !$("#call-view").hidden) return;
   if (view !== "settings" && state.voicePreview) void stopVoicePreview();
@@ -71,6 +76,7 @@ function showView(view) {
   for (const name of ["home", "review", "settings"]) $(`#view-${name}`).hidden = name !== view;
   $$(".nav-link").forEach((button) => button.classList.toggle("active", button.dataset.view === view));
   $(".settings-button").classList.toggle("active", view === "settings");
+  syncHomeCta();
   if (view === "review") renderReview();
   if (view === "settings") fillSettings();
   window.scrollTo({ top: 0, behavior: "auto" });
@@ -595,6 +601,7 @@ function resetCallUI() {
   $("#call-view").hidden = false;
   $("#app-shell").inert = true;
   document.body.classList.add("call-active");
+  syncHomeCta();
   document.querySelector('meta[name="theme-color"]').content = "#151412";
   startOrb();
   call.timer = window.setInterval(() => {

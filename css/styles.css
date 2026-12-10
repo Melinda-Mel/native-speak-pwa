@@ -73,6 +73,7 @@ svg { display: block; }
 .settings-button.active { color: var(--accent-dark); background: var(--paper-deep); border-color: #dcaa93; }
 
 .view { max-width: 1120px; margin: 0 auto; padding: 26px 20px calc(132px + var(--safe-bottom)); animation: view-in .45s cubic-bezier(.16, 1, .3, 1) both; }
+#view-home { padding-bottom: calc(172px + var(--safe-bottom)); }
 #view-review, #view-settings { padding-bottom: calc(56px + var(--safe-bottom)); }
 @keyframes view-in { from { opacity: .65; } to { opacity: 1; } }
 .intro-panel h1 { font: 400 clamp(46px, 13.2vw, 70px)/.97 var(--serif); letter-spacing: -.035em; max-width: 600px; }
@@ -137,7 +138,7 @@ svg { display: block; }
 .phrase-detail strong { color: var(--ink); font-weight: 650; }
 .home-footer { margin: 50px 0 0; padding-top: 20px; border-top: 1px solid var(--line); color: var(--muted); font-size: 11px; }
 .home-footer span { display: block; margin-top: 6px; font: italic 13px/1.4 var(--serif); }
-.home-cta-wrap { position: fixed; z-index: 10; bottom: 0; left: 0; right: 0; padding: 15px 20px calc(15px + var(--safe-bottom)); background: linear-gradient(to bottom, rgba(250,247,242,0), var(--paper) 22%); pointer-events: none; }
+.home-cta-wrap { position: fixed; z-index: 30; bottom: 0; left: 0; right: 0; padding: 15px 20px calc(15px + var(--safe-bottom)); background: linear-gradient(to bottom, rgba(250,247,242,0), var(--paper) 22%); pointer-events: none; }
 .home-cta-wrap > * { pointer-events: auto; }
 .primary-button { min-height: 52px; border: 0; border-radius: 14px; background: var(--accent); color: var(--ink); box-shadow: 0 9px 22px rgba(151, 67, 35, .2); font-weight: 650; transition: transform .18s, background .18s, box-shadow .18s; }
 .primary-button:hover { background: #e07a52; box-shadow: 0 11px 26px rgba(151, 67, 35, .25); }
@@ -329,7 +330,6 @@ select { appearance: none; padding: 12px 40px 12px 14px; background-image: linea
   .hero-copy { font-size: 16px; }
   .preference-form { margin-top: 38px; }
   .home-footer { margin-top: 65px; }
-  .home-cta-wrap { left: calc(50% - 560px); right: auto; width: 455px; padding-left: 32px; padding-right: 0; background: none; }
   .start-call-button { max-width: 390px; }
 }
 
