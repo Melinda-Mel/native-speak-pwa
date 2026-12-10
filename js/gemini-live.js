@@ -192,7 +192,7 @@ export class GeminiLiveClient {
 
   sendAudio(data) {
     if (!this.ready) return;
-    this.send({ realtimeInput: { mediaChunks: [{ mimeType: "audio/pcm;rate=16000", data }] } });
+    this.send({ realtimeInput: { audio: { mimeType: "audio/pcm;rate=16000", data } } });
   }
 
   sendClientContent(text, turnComplete = true) {

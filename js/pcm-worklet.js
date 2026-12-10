@@ -1,7 +1,7 @@
 class CadencePCMProcessor extends AudioWorkletProcessor {
   constructor() {
     super();
-    this.pending = new Float32Array(512);
+    this.pending = new Float32Array(2048);
     this.offset = 0;
   }
 
