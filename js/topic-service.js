@@ -14,6 +14,205 @@ export const SCENARIOS = [
   { value: "emotion", label: "情绪表达" },
 ];
 
+// 14 张本地水彩小插画。sceneId 既是图片 id，也是生成话题时模型需要回填的字段。
+// keywords 同时覆盖英文表达与中文语义，用于缓存旧话题或模型漏选时的兜底匹配。
+export const PHRASE_ILLUSTRATIONS = [
+  {
+    id: "slow-morning-tea",
+    src: "./images/phrases/slow-morning-tea.jpg",
+    alt: "清晨阳光窗台上的热茶",
+    promptHint: "slow morning, hot tea on a sunlit windowsill",
+    keywords: ["morning", "sunrise", "sunlight", "window", "tea", "coffee", "slow", "quiet", "ritual", "home", "起床", "早晨", "清晨", "阳光", "窗", "热茶", "茶", "慢", "安静", "日常", "习惯"],
+    scenarioHint: ["daily", "emotion"],
+  },
+  {
+    id: "recharge-battery",
+    src: "./images/phrases/recharge-battery.jpg",
+    alt: "扶手椅上和小猫一起放松充电",
+    promptHint: "warm armchair, cat, resting and recharging",
+    keywords: ["recharge", "rest", "relax", "break", "tired", "exhausted", "burnout", "cat", "cozy", "armchair", "weekend", "wind down", "充电", "休息", "放松", "累", "疲惫", "周末", "猫", "舒适", "偷懒"],
+    scenarioHint: ["daily", "emotion", "work"],
+  },
+  {
+    id: "cafe-chat",
+    src: "./images/phrases/cafe-chat.jpg",
+    alt: "街角咖啡馆里两位朋友聊天",
+    promptHint: "two friends chatting at a corner cafe",
+    keywords: ["cafe", "café", "coffee", "friends", "friend", "chat", "talk", "catch up", "conversation", "meet", "gossip", "咖啡馆", "咖啡", "朋友", "聊天", "聊聊", "见面", "约", "闲聊", "叙旧"],
+    scenarioHint: ["daily", "travel"],
+  },
+  {
+    id: "work-compass",
+    src: "./images/phrases/work-compass.jpg",
+    alt: "木桌上笔记本、指南针与咖啡",
+    promptHint: "notebook, compass and coffee on a wooden desk",
+    keywords: ["work", "project", "plan", "priority", "deadline", "meeting", "direction", "goal", "compass", "notebook", "focus", "工作", "项目", "计划", "优先级", "截止", "会议", "方向", "目标", "指南针", "笔记本", "任务"],
+    scenarioHint: ["work", "opinion"],
+  },
+  {
+    id: "team-same-page",
+    src: "./images/phrases/team-same-page.jpg",
+    alt: "两双手一起看同一份方案",
+    promptHint: "two pairs of hands reviewing the same plan",
+    keywords: ["team", "same page", "align", "alignment", "agree", "collaborate", "collaboration", "together", "colleague", "plan", "共识", "团队", "一致", "对齐", "合作", "同事", "一起", "方案", "同步"],
+    scenarioHint: ["work"],
+  },
+  {
+    id: "window-opportunity",
+    src: "./images/phrases/window-opportunity.jpg",
+    alt: "拱形窗外金色日出与飞鸟",
+    promptHint: "arched window opening onto a golden sunrise and birds",
+    keywords: ["opportunity", "chance", "hope", "hopeful", "new", "begin", "beginning", "future", "dream", "open", "sunrise", "window", "机会", "希望", "新的", "开始", "未来", "梦想", "窗", "日出", "可能", "打开"],
+    scenarioHint: ["opinion", "travel", "work", "emotion"],
+  },
+  {
+    id: "scenic-detour",
+    src: "./images/phrases/scenic-detour.jpg",
+    alt: "海边山路上停着的复古单车",
+    promptHint: "vintage bicycle on a scenic coastal mountain road",
+    keywords: ["detour", "travel", "trip", "road", "route", "bike", "cycle", "scenery", "view", "wander", "explore", "coast", "sea", "journey", "绕路", "旅行", "路", "骑车", "单车", "风景", "弯道", "海边", "探索", "逛", "绕道"],
+    scenarioHint: ["travel"],
+  },
+  {
+    id: "train-window",
+    src: "./images/phrases/train-window.jpg",
+    alt: "复古火车窗外的山丘与日落",
+    promptHint: "hills and sunset seen through a vintage train window",
+    keywords: ["train", "railway", "journey", "window", "landscape", "hills", "sunset", "travel", "passing", "distance", "nostalgia", "火车", "列车", "旅途", "窗外", "山丘", "日落", "旅行", "远方", "路上", "移动"],
+    scenarioHint: ["travel", "emotion"],
+  },
+  {
+    id: "luggage-map",
+    src: "./images/phrases/luggage-map.jpg",
+    alt: "皮质旅行包、折叠地图与草帽",
+    promptHint: "leather travel bag, folded map and straw hat",
+    keywords: ["luggage", "bag", "backpack", "suitcase", "map", "pack", "packing", "trip", "destination", "vacation", "holiday", "adventure", "hat", "行李", "旅行包", "地图", "打包", "出发", "度假", "目的地", "草帽", "旅程"],
+    scenarioHint: ["travel"],
+  },
+  {
+    id: "balance-scales",
+    src: "./images/phrases/balance-scales.jpg",
+    alt: "天平上称量怀表与绿叶",
+    promptHint: "scales weighing a pocket watch against a green leaf",
+    keywords: ["balance", "trade-off", "tradeoff", "weigh", "weight", "choose", "choice", "decision", "decide", "priority", "cost", "value", "time", "取舍", "权衡", "天平", "平衡", "选择", "决定", "代价", "价值", "时间", "分量"],
+    scenarioHint: ["opinion", "work", "emotion"],
+  },
+  {
+    id: "quiet-reflection",
+    src: "./images/phrases/quiet-reflection.jpg",
+    alt: "公园长椅上安静看云思考",
+    promptHint: "sitting quietly on a park bench, watching clouds and reflecting",
+    keywords: ["reflect", "reflection", "think", "thinking", "ponder", "quiet", "alone", "cloud", "clouds", "park", "hindsight", "feel", "feeling", "calm", "反思", "回想", "思考", "安静", "独处", "云", "公园", "情绪", "感受", "事后", "沉淀"],
+    scenarioHint: ["emotion", "opinion", "daily"],
+  },
+  {
+    id: "light-bulb-book",
+    src: "./images/phrases/light-bulb-book.jpg",
+    alt: "散发暖光与嫩叶的精装书",
+    promptHint: "hardcover book glowing warmly with a fresh green leaf",
+    keywords: ["idea", "insight", "inspiration", "inspired", "learn", "learning", "book", "read", "realize", "realization", "creative", "creativity", "understand", "灵感", "想法", "洞察", "领悟", "明白", "学习", "书", "阅读", "创意", "点亮"],
+    scenarioHint: ["opinion", "work", "daily"],
+  },
+  {
+    id: "weight-lifted",
+    src: "./images/phrases/weight-lifted.jpg",
+    alt: "掌心羽毛随风轻轻升起",
+    promptHint: "a feather lifting from an open palm in the breeze",
+    keywords: ["relief", "relieved", "release", "let go", "light", "lighter", "free", "freedom", "burden", "lift", "breathe", "forgive", "peace", "释怀", "放下", "轻松", "如释重负", "解脱", "负担", "呼吸", "原谅", "和解", "松口气"],
+    scenarioHint: ["emotion"],
+  },
+  {
+    id: "bittersweet-sunset",
+    src: "./images/phrases/bittersweet-sunset.jpg",
+    alt: "金色水面日落与木栈道",
+    promptHint: "golden sunset over water beside a wooden boardwalk",
+    keywords: ["bittersweet", "sunset", "mixed feelings", "goodbye", "farewell", "memory", "memories", "nostalgia", "beautiful", "sad", "lake", "water", "evening", "苦乐参半", "日落", "复杂", "告别", "回忆", "美好", "感伤", "湖", "水面", "黄昏", "舍不得"],
+    scenarioHint: ["emotion", "travel"],
+  },
+];
+
+const ILLUSTRATION_BY_ID = new Map(PHRASE_ILLUSTRATIONS.map((illustration) => [illustration.id, illustration]));
+
+export function getPhraseIllustration(sceneId) {
+  return ILLUSTRATION_BY_ID.get(String(sceneId || "")) || null;
+}
+
+function matchText(value) {
+  return String(value || "").toLowerCase().replace(/[\u2018\u2019]/g, "'");
+}
+
+function keywordHit(text, keyword) {
+  const needle = matchText(keyword);
+  if (!needle) return false;
+  if (/^[\x00-\x7f]+$/.test(needle)) {
+    const escaped = needle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return new RegExp(`(^|[^a-z0-9])${escaped}([^a-z0-9]|$)`, "i").test(text);
+  }
+  return text.includes(needle);
+}
+
+function scoreIllustration(phrase, illustration, scenario) {
+  const weightedFields = [
+    [phrase.english, 3],
+    [phrase.meaningZh, 2.5],
+    [phrase.nuanceTip, 1],
+    [phrase.example, 1],
+  ];
+  let score = 0;
+  for (const [value, weight] of weightedFields) {
+    const text = matchText(value);
+    if (!text) continue;
+    for (const keyword of illustration.keywords) {
+      if (keywordHit(text, keyword)) score += weight;
+    }
+  }
+  if (illustration.scenarioHint.includes(scenario)) score += 2;
+  return score;
+}
+
+/**
+ * Assign one of the local illustrations to every phrase. Explicit valid sceneIds
+ * win first (as returned by Gemini), then the best keyword match fills the rest.
+ * The returned array never reuses an illustration for the same phrase deck.
+ */
+export function assignPhraseIllustrations(phrases, scenario) {
+  const source = Array.isArray(phrases) ? phrases : [];
+  const used = new Set();
+  const assigned = source.map((phrase) => {
+    const explicit = getPhraseIllustration(phrase?.sceneId);
+    if (explicit && !used.has(explicit.id)) {
+      used.add(explicit.id);
+      return { ...phrase, sceneId: explicit.id };
+    }
+    return { ...phrase, sceneId: "" };
+  });
+  for (let index = 0; index < assigned.length; index += 1) {
+    if (assigned[index].sceneId) continue;
+    let best = null;
+    let bestScore = -1;
+    for (const illustration of PHRASE_ILLUSTRATIONS) {
+      if (used.has(illustration.id)) continue;
+      const score = scoreIllustration(assigned[index], illustration, scenario);
+      if (score > bestScore) {
+        bestScore = score;
+        best = illustration;
+      }
+    }
+    if (!best) break;
+    used.add(best.id);
+    assigned[index] = { ...assigned[index], sceneId: best.id };
+  }
+  return assigned;
+}
+
+function withPhraseIllustrations(topic, scenario) {
+  if (!topic || !Array.isArray(topic.phrases)) return topic;
+  return {
+    ...topic,
+    phrases: assignPhraseIllustrations(topic.phrases, topic.scenario || scenario),
+  };
+}
+
 const SCENE_CONTENT = {
   daily: {
     topics: {
@@ -228,6 +427,7 @@ function normalizeTopic(raw, source = "gemini") {
     meaningZh: String(phrase.meaningZh || "").trim(),
     nuanceTip: String(phrase.nuanceTip || "").trim(),
     example: String(phrase.example || "").trim(),
+    sceneId: typeof phrase.sceneId === "string" ? phrase.sceneId.trim() : "",
   })).filter((phrase) => phrase.english && phrase.meaningZh && phrase.nuanceTip && phrase.example);
   const normalized = {
     topicTitle: String(raw.topicTitle || "").trim(),
@@ -252,6 +452,36 @@ async function fetchWithTimeout(url, options, timeout = 22000) {
   }
 }
 
+const ILLUSTRATION_SCENE_IDS = PHRASE_ILLUSTRATIONS.map((illustration) => illustration.id);
+const ILLUSTRATION_CATALOG = PHRASE_ILLUSTRATIONS
+  .map((illustration) => `- ${illustration.id}: ${illustration.promptHint}`)
+  .join("\n");
+
+const TOPIC_RESPONSE_SCHEMA = {
+  type: "object",
+  properties: {
+    topicTitle: { type: "string" },
+    topicPrompt: { type: "string" },
+    coachOpening: { type: "string" },
+    phrases: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          id: { type: "string" },
+          english: { type: "string" },
+          meaningZh: { type: "string" },
+          nuanceTip: { type: "string" },
+          example: { type: "string" },
+          sceneId: { type: "string", enum: ILLUSTRATION_SCENE_IDS },
+        },
+        required: ["id", "english", "meaningZh", "nuanceTip", "example", "sceneId"],
+      },
+    },
+  },
+  required: ["topicTitle", "topicPrompt", "coachOpening", "phrases"],
+};
+
 async function requestGeneratedTopic(apiKey, difficulty, scenario) {
   const scenarioLabel = SCENARIOS.find((item) => item.value === scenario)?.label || "日常闲聊";
   const prompt = `Create one fresh English conversation practice topic and preview phrase deck for a Simplified Chinese speaker.
@@ -261,7 +491,13 @@ Difficulty: ${difficulty} (CEFR). Calibrate the whole deck and coach opening to 
 - C1 (native-like precision): nuanced high-level idioms, hedged, tactful or weighing structures, and abstract insight; precise, distinctive wording.
 Every phrase, meaningZh, nuanceTip and example must clearly belong to the requested level, and the three levels must not read like the same deck.
 Scenario: ${scenarioLabel}.
-Return only JSON with exactly this shape: {"topicTitle":"short engaging English title","topicPrompt":"one or two Simplified Chinese sentences inviting a personal conversation","coachOpening":"one warm English opening turn with one question","phrases":[{"id":"phrase-1","english":"natural reusable expression","meaningZh":"concise Simplified Chinese meaning","nuanceTip":"short Simplified Chinese nuance or usage tip","example":"natural English example sentence"}]}.
+
+Illustration catalog. Each phrase card shows one small watercolor illustration, so choose the sceneId whose visual mood best matches the phrase's image and emotional nuance:
+${ILLUSTRATION_CATALOG}
+
+Choose exactly one sceneId from the catalog for every phrase. Spread the choices across the deck and never reuse a sceneId within the same deck; there are 14 illustrations for at most 8 phrases.
+
+Return only JSON with exactly this shape: {"topicTitle":"short engaging English title","topicPrompt":"one or two Simplified Chinese sentences inviting a personal conversation","coachOpening":"one warm English opening turn with one question","phrases":[{"id":"phrase-1","english":"natural reusable expression","meaningZh":"concise Simplified Chinese meaning","nuanceTip":"short Simplified Chinese nuance or usage tip","example":"natural English example sentence","sceneId":"one id from the illustration catalog"}]}.
 Provide 6 to 8 phrases. Avoid textbook clichés unless they are genuinely common. Do not include pronunciation guides, scoring, markdown, or extra fields.`;
   const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(apiKey)}`;
   const response = await fetchWithTimeout(url, {
@@ -269,7 +505,7 @@ Provide 6 to 8 phrases. Avoid textbook clichés unless they are genuinely common
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       contents: [{ role: "user", parts: [{ text: prompt }] }],
-      generationConfig: { responseMimeType: "application/json", temperature: 0.9 },
+      generationConfig: { responseMimeType: "application/json", responseSchema: TOPIC_RESPONSE_SCHEMA, temperature: 0.9 },
     }),
   });
   if (!response.ok) {
@@ -286,28 +522,33 @@ export async function getTopic({ apiKey, difficulty, scenario, force = false } =
   const cached = getDailyTopic();
   const previousVariant = topicDateMatches(cached, date, difficulty, scenario) ? cached.variant || 0 : 0;
   if (!force && topicDateMatches(cached, date, difficulty, scenario)) {
-    if (!apiKey && cached.source === "offline") return { topic: cached, notice: "" };
-    if (apiKey && cached.source === "gemini") return { topic: cached, notice: "" };
+    if ((!apiKey && cached.source === "offline") || (apiKey && cached.source === "gemini")) {
+      const topic = withPhraseIllustrations(cached, scenario);
+      saveDailyTopic(topic);
+      return { topic, notice: "" };
+    }
   }
 
   if (apiKey) {
     try {
-      const topic = await requestGeneratedTopic(apiKey, difficulty, scenario);
+      const topic = withPhraseIllustrations(await requestGeneratedTopic(apiKey, difficulty, scenario), scenario);
       const record = { ...topic, date, difficulty, scenario, generatedAt: new Date().toISOString(), variant: 0 };
       saveDailyTopic(record);
       return { topic: record, notice: "" };
     } catch (error) {
       if (!force && topicDateMatches(cached, date, difficulty, scenario) && cached.source === "gemini") {
-        return { topic: cached, notice: error.message };
+        const topic = withPhraseIllustrations(cached, scenario);
+        saveDailyTopic(topic);
+        return { topic, notice: error.message };
       }
-      const topic = { ...offlineTopic(difficulty, scenario, force ? previousVariant + 1 : 0), date, difficulty, scenario, variant: force ? previousVariant + 1 : 0 };
+      const topic = withPhraseIllustrations({ ...offlineTopic(difficulty, scenario, force ? previousVariant + 1 : 0), date, difficulty, scenario, variant: force ? previousVariant + 1 : 0 }, scenario);
       saveDailyTopic(topic);
       return { topic, notice: `${error.message} 当前使用内置题库。` };
     }
   }
 
   const variant = force ? previousVariant + 1 : previousVariant;
-  const topic = { ...offlineTopic(difficulty, scenario, variant), date, difficulty, scenario, variant };
+  const topic = withPhraseIllustrations({ ...offlineTopic(difficulty, scenario, variant), date, difficulty, scenario, variant }, scenario);
   saveDailyTopic(topic);
   return { topic, notice: "" };
 }

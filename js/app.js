@@ -12,7 +12,15 @@ import {
   saveSession,
   toggleFavorite,
 } from "./store.js";
-import { DIFFICULTIES, getTopic, SCENARIOS, testConnection } from "./topic-service.js";
+import {
+  assignPhraseIllustrations,
+  DIFFICULTIES,
+  getPhraseIllustration,
+  getTopic,
+  PHRASE_ILLUSTRATIONS,
+  SCENARIOS,
+  testConnection,
+} from "./topic-service.js";
 import { GeminiLiveClient, LIVE_MODELS, VOICES } from "./gemini-live.js";
 import { AudioEngine, base64ToFloat32 } from "./audio-engine.js";
 
@@ -135,6 +143,7 @@ async function loadTopic({ force = false } = {}) {
 function renderTopic() {
   const topic = state.topic;
   if (!topic) return;
+  topic.phrases = assignPhraseIllustrations(topic.phrases, topic.scenario || state.preferences.scenario);
   const difficulty = DIFFICULTIES.find((item) => item.value === state.preferences.difficulty)?.label || state.preferences.difficulty;
   const scenario = SCENARIOS.find((item) => item.value === state.preferences.scenario)?.label || state.preferences.scenario;
   $("#topic-source").textContent = topic.source === "gemini" ? "Gemini 为你生成" : "Cadence 内置题库";
@@ -144,24 +153,31 @@ function renderTopic() {
   $("#topic-prompt").textContent = topic.topicPrompt;
   $("#coach-opening").textContent = topic.coachOpening;
   $("#phrase-count").textContent = `${topic.phrases.length} 句`;
-  $("#phrase-list").innerHTML = topic.phrases.map((phrase, index) => `
+  $("#phrase-list").innerHTML = topic.phrases.map((phrase, index) => {
+    const illustration = getPhraseIllustration(phrase.sceneId) || PHRASE_ILLUSTRATIONS[index % PHRASE_ILLUSTRATIONS.length];
+    const expanded = index === 0;
+    return `
     <article class="phrase-item">
       <div class="phrase-main">
-        <span class="phrase-number">${String(index + 1).padStart(2, "0")}</span>
-        <div>
-          <button class="phrase-toggle" type="button" aria-expanded="${index === 0}" aria-controls="phrase-detail-${index}" data-phrase-toggle="${index}">
+        <img class="phrase-thumb" src="${escapeHTML(illustration.src)}" alt="${escapeHTML(illustration.alt)}" width="66" height="66" loading="lazy" decoding="async">
+        <div class="phrase-copy">
+          <span class="phrase-number">${String(index + 1).padStart(2, "0")}</span>
+          <button class="phrase-toggle" type="button" aria-expanded="${expanded}" aria-controls="phrase-detail-${index}" data-phrase-toggle="${index}">
             <span><span class="phrase-english">${escapeHTML(phrase.english)}</span><span class="phrase-meaning">${escapeHTML(phrase.meaningZh)}</span></span>
-            ${icon("chevron")}
           </button>
         </div>
-        <button class="listen-phrase" type="button" data-listen-phrase="${index}" aria-label="朗读：${escapeHTML(phrase.english)}">${icon("play")}</button>
+        <div class="phrase-actions">
+          <button class="phrase-expand" type="button" aria-expanded="${expanded}" aria-controls="phrase-detail-${index}" data-phrase-toggle="${index}" aria-label="展开第 ${index + 1} 句例句">${icon("chevron")}</button>
+          <button class="listen-phrase" type="button" data-listen-phrase="${index}" aria-label="朗读：${escapeHTML(phrase.english)}">${icon("play")}</button>
+        </div>
       </div>
-      <div id="phrase-detail-${index}" class="phrase-detail" ${index === 0 ? "" : "hidden"}>
+      <div id="phrase-detail-${index}" class="phrase-detail" ${expanded ? "" : "hidden"}>
         <p><strong>地道在哪：</strong>${escapeHTML(phrase.nuanceTip)}</p>
         <p>${escapeHTML(phrase.example)}</p>
       </div>
     </article>
-  `).join("");
+  `;
+  }).join("");
 }
 
 function selectEnglishVoice(voices) {
@@ -1174,9 +1190,11 @@ function bindEvents() {
   $("#phrase-list").addEventListener("click", (event) => {
     const toggle = event.target.closest("[data-phrase-toggle]");
     if (toggle) {
+      const index = toggle.dataset.phraseToggle;
       const expanded = toggle.getAttribute("aria-expanded") === "true";
-      toggle.setAttribute("aria-expanded", String(!expanded));
-      $(`#phrase-detail-${toggle.dataset.phraseToggle}`).hidden = expanded;
+      $$(`[data-phrase-toggle="${index}"]`).forEach((item) => item.setAttribute("aria-expanded", String(!expanded)));
+      const detail = $(`#phrase-detail-${index}`);
+      if (detail) detail.hidden = expanded;
     }
     const listen = event.target.closest("[data-listen-phrase]");
     if (listen) {

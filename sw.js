@@ -1,4 +1,4 @@
-const CACHE_NAME = "cadence-static-v9";
+const CACHE_NAME = "cadence-static-v10";
 const ASSETS = [
   "./",
   "./index.html",
@@ -13,6 +13,20 @@ const ASSETS = [
   "./icons/icon.svg",
   "./icons/icon-192.png",
   "./icons/icon-512.png",
+  "./images/phrases/slow-morning-tea.jpg",
+  "./images/phrases/recharge-battery.jpg",
+  "./images/phrases/cafe-chat.jpg",
+  "./images/phrases/work-compass.jpg",
+  "./images/phrases/team-same-page.jpg",
+  "./images/phrases/window-opportunity.jpg",
+  "./images/phrases/scenic-detour.jpg",
+  "./images/phrases/train-window.jpg",
+  "./images/phrases/luggage-map.jpg",
+  "./images/phrases/balance-scales.jpg",
+  "./images/phrases/quiet-reflection.jpg",
+  "./images/phrases/light-bulb-book.jpg",
+  "./images/phrases/weight-lifted.jpg",
+  "./images/phrases/bittersweet-sunset.jpg",
 ];
 const OFFLINE_URL = new URL("./index.html", self.location.href).toString();
 
