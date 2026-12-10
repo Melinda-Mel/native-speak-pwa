@@ -556,15 +556,45 @@ function showListeningBubble() {
   scrollLiveFeed(true);
 }
 
+function normalizeTranscriptWhitespace(value) {
+  return String(value || "").replace(/\s+/g, " ").trim();
+}
+
+function lastTranscriptTurn(call, role) {
+  for (let index = call.transcript.length - 1; index >= 0; index -= 1) {
+    const turn = call.transcript[index];
+    if (turn.role === role) return turn;
+  }
+  return null;
+}
+
 function appendTranscript(role, text) {
   const call = state.call;
   if (!call || !text) return;
   const bufferKey = role === "user" ? "userBuffer" : "coachBuffer";
+  const incoming = text.trim();
+  const accumulated = call[bufferKey].trim();
+  const hasActiveMessage = Boolean(call.activeMessages[role]);
+  if (!hasActiveMessage) {
+    const lastTurn = lastTranscriptTurn(call, role);
+    if (lastTurn) {
+      const lastText = normalizeTranscriptWhitespace(lastTurn.text);
+      const normalizedIncoming = normalizeTranscriptWhitespace(incoming);
+      if (lastText === normalizedIncoming) return;
+      if (normalizedIncoming.length >= 12 && lastText.includes(normalizedIncoming)) return;
+    }
+  } else if (accumulated) {
+    if (incoming.length >= 12 && (accumulated === incoming || accumulated.endsWith(incoming))) return;
+  }
   if (role === "user") {
     removeListeningBubble();
     call.lastInputAt = Date.now();
   }
-  call[bufferKey] += text;
+  if (hasActiveMessage && accumulated && incoming.includes(accumulated)) {
+    call[bufferKey] = incoming;
+  } else {
+    call[bufferKey] += text;
+  }
   if (role === "user") matchPreviewPhrases(call.userBuffer);
   let message = call.activeMessages[role];
   if (!message) {
@@ -587,7 +617,9 @@ function finalizeTranscript() {
     const bufferKey = role === "user" ? "userBuffer" : "coachBuffer";
     const text = call[bufferKey].trim();
     if (role === "user" && text) matchPreviewPhrases(text);
-    if (text) {
+    const lastTurn = text ? lastTranscriptTurn(call, role) : null;
+    const duplicate = Boolean(lastTurn) && normalizeTranscriptWhitespace(lastTurn.text) === normalizeTranscriptWhitespace(text);
+    if (text && !duplicate) {
       call.transcript.push({ role, text });
       const message = call.activeMessages[role];
       if (message) {
@@ -595,6 +627,8 @@ function finalizeTranscript() {
         message.classList.remove("streaming");
         message.classList.add("finalized");
       }
+    } else if (duplicate) {
+      call.activeMessages[role]?.remove();
     }
     call.activeMessages[role] = null;
     call[bufferKey] = "";
