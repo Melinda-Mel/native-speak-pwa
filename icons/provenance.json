@@ -1,0 +1,12 @@
+{
+  "icon-192.png": {
+    "source": "icon.svg",
+    "method": "Authored vector rasterized locally with macOS sips; no external image or generated-media prompt.",
+    "dimensions": "192x192"
+  },
+  "icon-512.png": {
+    "source": "icon.svg",
+    "method": "Authored vector rasterized locally with macOS sips; no external image or generated-media prompt.",
+    "dimensions": "512x512"
+  }
+}

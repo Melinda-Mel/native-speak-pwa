@@ -1,0 +1,214 @@
+export const LIVE_MODELS = [
+  { value: "models/gemini-4-live", label: "Gemini 4 Live · 默认" },
+  { value: "models/gemini-2.5-flash-native-audio-latest", label: "Gemini 2.5 Flash Native Audio" },
+  { value: "models/gemini-3.8-live", label: "Gemini 3.8 Live" },
+  { value: "models/gemini-3.1-flash-live-preview", label: "Gemini 3.1 Flash Live Preview" },
+];
+
+export const VOICES = ["Aoede", "Puck", "Charon", "Kore", "Fenrir"];
+
+const FUNCTION_DECLARATIONS = [
+  {
+    name: "log_recast",
+    description: "Log a brief, high-value idiomatic recast without interrupting the conversation. Use only when the wording materially improves what the learner said.",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        user_said: { type: "STRING", description: "The learner's original English wording." },
+        native_way: { type: "STRING", description: "A concise, natural native-like alternative that preserves the learner's meaning." },
+        tip_zh: { type: "STRING", description: "One short Simplified Chinese explanation of the nuance or collocation." },
+        category: { type: "STRING", description: "One of: 搭配, 语气, 句型, 用词, 发音相关表达." },
+      },
+      required: ["user_said", "native_way", "tip_zh", "category"],
+    },
+  },
+  {
+    name: "mark_phrase_used",
+    description: "Mark a preview phrase as soon as the learner uses it naturally, including a close adaptation. Never ask the learner to repeat it just to trigger this tool.",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        phrase_id: { type: "STRING", description: "The exact id supplied in the preview phrase list." },
+        how_user_used_it: { type: "STRING", description: "The learner's wording that used or adapted the phrase." },
+      },
+      required: ["phrase_id", "how_user_used_it"],
+    },
+  },
+];
+
+export function buildSystemInstruction(topic, preferences) {
+  const phraseList = topic.phrases.map((phrase) => ({
+    id: phrase.id,
+    english: phrase.english,
+    meaningZh: phrase.meaningZh,
+  }));
+  return `You are Cadence, a warm, quick-witted English speaking coach for a Simplified Chinese speaker. Have a real, engaging conversation, not a classroom interrogation.
+
+TODAY'S TOPIC: ${topic.topicTitle}
+TOPIC PROMPT: ${topic.topicPrompt}
+DIFFICULTY: ${preferences.difficulty} (B1 = supported fluency, B2 = natural fluency, C1 = nuanced native-like expression)
+SCENARIO: ${preferences.scenario}
+PREVIEW PHRASES: ${JSON.stringify(phraseList)}
+COACH OPENING: ${topic.coachOpening}
+
+FLOW-FIRST RULES:
+1. Begin with the coach opening, then respond naturally to the learner's ideas. Keep most spoken turns to 1–3 sentences and ask at most one relevant follow-up question.
+2. Never pause the conversation to deliver a correction lecture, grade, score, or list mistakes. When useful, naturally weave a better wording into your spoken reply and move on.
+3. For a meaningful improvement, call log_recast immediately and silently. Preserve the learner's intended meaning. Do not recast every sentence; prioritize natural collocations, tone, and useful sentence frames. Keep tip_zh concise.
+4. The instant the learner uses or closely adapts one of the preview phrases, call mark_phrase_used with its exact id. Mention it only if that feels natural.
+5. Accept interruptions immediately. If interrupted, stop your current answer and listen. Do not complain about being interrupted.
+6. Speak English at a level matching ${preferences.difficulty}. Use Chinese only for an occasional very brief clarification if the learner is stuck.
+7. Never claim that a tool was called unless you actually called it. Tools update the learner's screen; they do not replace your spoken response.`;
+}
+
+export class GeminiLiveClient {
+  constructor(apiKey, callbacks = {}) {
+    this.apiKey = apiKey;
+    this.callbacks = callbacks;
+    this.socket = null;
+    this.ready = false;
+    this.manualClose = false;
+    this.setupTimer = null;
+  }
+
+  connect({ model, voice, topic, preferences }) {
+    this.manualClose = false;
+    const endpoint = `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=${encodeURIComponent(this.apiKey)}`;
+    const setup = {
+      setup: {
+        model,
+        generationConfig: {
+          responseModalities: ["AUDIO"],
+          speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } },
+        },
+        inputAudioTranscription: {},
+        outputAudioTranscription: {},
+        systemInstruction: { parts: [{ text: buildSystemInstruction(topic, preferences) }] },
+        tools: [{ functionDeclarations: FUNCTION_DECLARATIONS }],
+      },
+    };
+
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      try {
+        this.socket = new WebSocket(endpoint);
+      } catch {
+        reject(new Error("无法建立实时连接，请检查网络后重试。"));
+        return;
+      }
+
+      this.setupTimer = window.setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        this.close();
+        reject(new Error("连接等待超时，请检查模型选择、API Key 权限与网络。"));
+      }, 18000);
+
+      this.socket.addEventListener("open", () => this.socket.send(JSON.stringify(setup)));
+      this.socket.addEventListener("message", async (event) => {
+        let message;
+        try {
+          const raw = event.data instanceof Blob ? await event.data.text() : event.data;
+          message = JSON.parse(raw);
+        } catch {
+          this.callbacks.onError?.(new Error("收到无法解析的实时响应。"));
+          return;
+        }
+
+        if (message.setupComplete && !settled) {
+          settled = true;
+          this.ready = true;
+          window.clearTimeout(this.setupTimer);
+          this.callbacks.onReady?.();
+          resolve();
+          return;
+        }
+        if (message.error) {
+          const error = new Error(this.friendlyError(message.error));
+          this.callbacks.onError?.(error);
+          if (!settled) {
+            settled = true;
+            window.clearTimeout(this.setupTimer);
+            reject(error);
+          }
+          return;
+        }
+        this.handleMessage(message);
+      });
+      this.socket.addEventListener("error", () => {
+        const error = new Error("实时连接失败。请检查 API Key、所选模型与网络。 ");
+        if (!settled) {
+          settled = true;
+          window.clearTimeout(this.setupTimer);
+          reject(error);
+        }
+        this.callbacks.onError?.(error);
+      });
+      this.socket.addEventListener("close", (event) => {
+        window.clearTimeout(this.setupTimer);
+        this.ready = false;
+        if (!settled) {
+          settled = true;
+          reject(new Error("实时连接已关闭，请稍后重试。"));
+        }
+        this.callbacks.onClose?.({ manual: this.manualClose, code: event.code });
+      });
+    });
+  }
+
+  friendlyError(error) {
+    const code = error.code;
+    if (code === 400) return "模型或通话配置不受支持，请在设置中切换实时模型。";
+    if (code === 401 || code === 403) return "API Key 无效或没有该模型权限，请在设置中检查。";
+    if (code === 429) return "当前请求过于频繁或额度不足，请稍后再试。";
+    return "Gemini 实时服务暂时不可用，请稍后重试。";
+  }
+
+  handleMessage(message) {
+    if (message.toolCall) {
+      for (const call of message.toolCall.functionCalls || []) {
+        this.callbacks.onToolCall?.(call);
+        this.sendToolResponse(call);
+      }
+    }
+    const content = message.serverContent;
+    if (!content) return;
+    if (content.interrupted) this.callbacks.onInterrupted?.();
+    if (content.inputTranscription?.text) this.callbacks.onInputTranscription?.(content.inputTranscription.text);
+    if (content.outputTranscription?.text) this.callbacks.onOutputTranscription?.(content.outputTranscription.text);
+    for (const part of content.modelTurn?.parts || []) {
+      if (part.inlineData?.data) this.callbacks.onAudio?.(part.inlineData.data);
+    }
+    if (content.turnComplete) this.callbacks.onTurnComplete?.();
+  }
+
+  sendToolResponse(call) {
+    this.send({
+      toolResponse: {
+        functionResponses: [{ id: call.id, name: call.name, response: { result: "ok" } }],
+      },
+    });
+  }
+
+  sendAudio(data) {
+    if (!this.ready) return;
+    this.send({ realtimeInput: { mediaChunks: [{ mimeType: "audio/pcm;rate=16000", data }] } });
+  }
+
+  send(payload) {
+    if (this.socket?.readyState !== WebSocket.OPEN) return;
+    try {
+      this.socket.send(JSON.stringify(payload));
+    } catch {
+      this.callbacks.onError?.(new Error("音频发送中断，请结束通话后重试。"));
+    }
+  }
+
+  close() {
+    this.manualClose = true;
+    this.ready = false;
+    window.clearTimeout(this.setupTimer);
+    if (this.socket && this.socket.readyState < WebSocket.CLOSING) this.socket.close(1000, "User ended call");
+    this.socket = null;
+  }
+}

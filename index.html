@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#FAF7F2">
+  <meta name="description" content="Cadence 是一位不打断你表达心流的 AI 地道英语语音教练。每日话题、实时改写与本地复盘。">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Cadence">
+  <title>Cadence — 说得更地道，也更像你</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main-content">跳到主要内容</a>
+  <svg class="icon-sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06-2.83 2.83-.06-.06a1.7 1.7 0 0 0-1.88-.34 1.7 1.7 0 0 0-1.03 1.56V21h-4v-.08A1.7 1.7 0 0 0 9 19.37a1.7 1.7 0 0 0-1.88.34l-.06.06-2.83-2.83.06-.06A1.7 1.7 0 0 0 4.63 15a1.7 1.7 0 0 0-1.55-1.03H3v-4h.08A1.7 1.7 0 0 0 4.63 9a1.7 1.7 0 0 0-.34-1.88l-.06-.06 2.83-2.83.06.06A1.7 1.7 0 0 0 9 4.63h.01A1.7 1.7 0 0 0 10 3.08V3h4v.08A1.7 1.7 0 0 0 15 4.63a1.7 1.7 0 0 0 1.88-.34l.06-.06 2.83 2.83-.06.06A1.7 1.7 0 0 0 19.37 9v.01A1.7 1.7 0 0 0 20.92 10H21v4h-.08A1.7 1.7 0 0 0 19.4 15Z"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14m-5-5 5 5-5 5"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 6v5h-5M4 18v-5h5"/><path d="M18.4 9A7 7 0 0 0 6.2 6.2L4 9m16 6-2.2 2.8A7 7 0 0 1 5.6 15"/></symbol>
+    <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m8 10 4 4 4-4"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="m9 6 9 6-9 6Z"/></symbol>
+    <symbol id="i-headphones" viewBox="0 0 24 24"><path d="M4 14v-3a8 8 0 0 1 16 0v3"/><path d="M4 13h3v7H5a1 1 0 0 1-1-1v-6Zm16 0h-3v7h2a1 1 0 0 0 1-1v-6Z"/></symbol>
+    <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H11v16H6.5A2.5 2.5 0 0 0 4 21.5v-16Zm16 0A2.5 2.5 0 0 0 17.5 3H13v16h4.5a2.5 2.5 0 0 1 2.5 2.5v-16Z"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42m0-14.14-1.42 1.42M6.35 17.65l-1.42 1.42"/></symbol>
+    <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0m-7 7v3m-4 0h8"/></symbol>
+    <symbol id="i-mic-off" viewBox="0 0 24 24"><path d="m3 3 18 18M9 9v2a3 3 0 0 0 4.4 2.65M15 9V6a3 3 0 0 0-5.65-1.35M5 11a7 7 0 0 0 11.95 4.95M19 11a6.9 6.9 0 0 1-.2 1.65M12 18v3m-4 0h8"/></symbol>
+    <symbol id="i-phone" viewBox="0 0 24 24"><path d="M4.5 15.5c4.5-4 10.5-4 15 0l-2 4-4-1.5v-3a10.5 10.5 0 0 0-3 0v3L6.5 19.5l-2-4Z"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+    <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 3 2.75 5.57 6.15.9-4.45 4.33 1.05 6.12L12 17.03l-5.5 2.89 1.05-6.12L3.1 9.47l6.15-.9L12 3Z"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 3h6l1 4H8l1-4Zm-2 4 1 14h8l1-14M10 11v6m4-6v6"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z"/><circle cx="12" cy="12" r="2.5"/></symbol>
+    <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="m11 12 9-9m-4 4 3 3m-6 0 2 2"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 4.5 6v5.5c0 4.6 3.2 8 7.5 9.5 4.3-1.5 7.5-4.9 7.5-9.5V6L12 3Z"/><path d="m9 12 2 2 4-5"/></symbol>
+    <symbol id="i-volume" viewBox="0 0 24 24"><path d="M5 10v4h3l4 4V6L8 10H5Zm11-1a5 5 0 0 1 0 6m2-9a9 9 0 0 1 0 12"/></symbol>
+    <symbol id="i-volume-off" viewBox="0 0 24 24"><path d="M5 10v4h3l4 4V6L8 10H5Zm11-1 5 6m0-6-5 6"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></symbol>
+  </svg>
+
+  <div id="app-shell">
+    <header class="app-header">
+      <button class="wordmark" type="button" data-view="home" aria-label="Cadence 今日练习">
+        <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+        cadence<span class="wordmark-dot">.</span>
+      </button>
+      <nav class="top-nav" aria-label="主导航">
+        <button class="nav-link active" type="button" data-view="home"><svg class="icon"><use href="#i-sun"/></svg><span>今日</span></button>
+        <button class="nav-link" type="button" data-view="review"><svg class="icon"><use href="#i-book"/></svg><span>复盘</span></button>
+        <button class="icon-button settings-button" type="button" data-view="settings" aria-label="设置"><svg class="icon"><use href="#i-settings"/></svg></button>
+      </nav>
+    </header>
+
+    <main id="main-content">
+      <section id="view-home" class="view" aria-labelledby="home-title">
+        <div class="home-grid">
+          <div class="intro-panel">
+            <h1 id="home-title">Sound more<br>like <em>you.</em></h1>
+            <p class="hero-copy">不背标准答案。把真实想法，说成自然地道的英语。</p>
+            <p id="today-date" class="date-line"></p>
+
+            <div id="key-banner" class="key-banner" hidden>
+              <svg class="icon"><use href="#i-key"/></svg>
+              <p>内置话题已就绪。添加 Gemini API Key，即可生成专属话题并开启实时通话。</p>
+              <button type="button" data-view="settings">去设置 <svg class="icon"><use href="#i-arrow"/></svg></button>
+            </div>
+
+            <form id="preference-form" class="preference-form">
+              <fieldset>
+                <legend>今天想说到什么程度？</legend>
+                <div id="difficulty-options" class="segmented-control"></div>
+              </fieldset>
+              <fieldset>
+                <legend>选一个聊聊的场景</legend>
+                <div id="scenario-options" class="scenario-options"></div>
+              </fieldset>
+            </form>
+          </div>
+
+          <div class="practice-panel">
+            <article id="topic-card" class="topic-card" aria-busy="true">
+              <div class="topic-topline">
+                <span id="topic-source" class="source-label">正在准备今日话题</span>
+                <button id="refresh-topic" class="text-icon-button" type="button" disabled><svg class="icon"><use href="#i-refresh"/></svg><span>换一个</span></button>
+              </div>
+              <h2 id="topic-title">A conversation is on its way</h2>
+              <p id="topic-meta" class="topic-meta"></p>
+              <p id="topic-prompt" class="topic-prompt">为你整理今天值得开口聊的话题与表达。</p>
+              <blockquote id="coach-opening" class="coach-opening"></blockquote>
+              <div id="topic-progress" class="topic-progress"><span></span><span></span><span></span></div>
+            </article>
+
+            <section class="phrase-section" aria-labelledby="phrase-heading">
+              <div class="section-heading-row">
+                <div>
+                  <h2 id="phrase-heading">先把这几句装进口袋</h2>
+                  <p>不用刻意背。等它在对的话里派上用场。</p>
+                </div>
+                <span id="phrase-count" class="count-label"></span>
+              </div>
+              <div id="phrase-list" class="phrase-list"></div>
+            </section>
+          </div>
+        </div>
+        <footer class="home-footer">你的练习留在你的设备里。<span>Cadence · a little more you, every day.</span></footer>
+        <div class="home-cta-wrap">
+          <button id="start-call" class="primary-button start-call-button" type="button" disabled>
+            <span class="button-icon"><svg class="icon"><use href="#i-mic"/></svg></span>
+            <span><strong>开始实时通话</strong><small>自然表达，随时打断</small></span>
+            <svg class="icon arrow"><use href="#i-arrow"/></svg>
+          </button>
+        </div>
+      </section>
+
+      <section id="view-review" class="view" hidden aria-labelledby="review-title">
+        <div class="page-heading">
+          <h1 id="review-title">说过的，都会留下。</h1>
+          <p>每一次自然表达，都是下次开口的底气。</p>
+        </div>
+        <div class="review-tabs" role="tablist" aria-label="复盘分类">
+          <button id="sessions-tab" class="review-tab active" type="button" role="tab" aria-selected="true" data-review-tab="sessions">通话记录 <span id="session-count">0</span></button>
+          <button id="favorites-tab" class="review-tab" type="button" role="tab" aria-selected="false" data-review-tab="favorites">收藏表达 <span id="favorite-count">0</span></button>
+        </div>
+        <div id="review-content" class="review-content"></div>
+      </section>
+
+      <section id="view-settings" class="view settings-view" hidden aria-labelledby="settings-title">
+        <div class="page-heading">
+          <h1 id="settings-title">让 Cadence 听你说话。</h1>
+          <p>连接你自己的 Gemini 账号。Key 只保存在当前浏览器，不会写入代码或上传到我们的服务器。</p>
+        </div>
+
+        <form id="settings-form" class="settings-form">
+          <section class="settings-section" aria-labelledby="api-heading">
+            <div class="settings-section-heading"><svg class="icon"><use href="#i-key"/></svg><h2 id="api-heading">Gemini API Key</h2></div>
+            <label for="api-key-input">粘贴你的 Key</label>
+            <div class="key-input-row">
+              <input id="api-key-input" name="api-key" type="password" inputmode="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="在 Google AI Studio 中获取">
+              <button id="toggle-key" class="icon-button" type="button" aria-label="显示 API Key"><svg class="icon"><use href="#i-eye"/></svg></button>
+            </div>
+            <p class="field-note">仅使用浏览器 localStorage（cadence_gemini_api_key）。公共设备上请在使用后清除。</p>
+            <div class="settings-actions">
+              <button id="save-key" class="primary-button compact" type="submit">保存到本机</button>
+              <button id="test-connection" class="secondary-button" type="button">测试连接</button>
+              <button id="clear-key" class="text-button danger-text" type="button">清除 Key</button>
+            </div>
+            <p id="connection-result" class="connection-result" role="status" hidden></p>
+          </section>
+
+          <section class="settings-section" aria-labelledby="live-heading">
+            <div class="settings-section-heading"><svg class="icon"><use href="#i-headphones"/></svg><h2 id="live-heading">实时通话</h2></div>
+            <label for="model-select">Gemini Live 模型</label>
+            <select id="model-select" name="model"></select>
+            <p class="field-note">默认使用 Gemini 4 Live。若账号暂未开放该模型，可切换其他已验证支持双向音频的版本。</p>
+            <label for="voice-select">教练音色</label>
+            <select id="voice-select" name="voice"></select>
+            <button id="preview-voice" class="text-icon-button voice-preview" type="button"><svg class="icon"><use href="#i-play"/></svg>试听预习句（系统语音）</button>
+          </section>
+
+          <section class="settings-section" aria-labelledby="recording-heading">
+            <div class="settings-section-heading"><svg class="icon"><use href="#i-shield"/></svg><h2 id="recording-heading">本机复盘</h2></div>
+            <label class="toggle-row" for="recording-toggle">
+              <span><strong>保存通话录音</strong><small>麦克风与 AI 声音混合，仅用于本地回听</small></span>
+              <input id="recording-toggle" type="checkbox" role="switch">
+              <span class="toggle-track" aria-hidden="true"></span>
+            </label>
+            <p class="field-note">浏览器存储空间有限。若录音无法保存，文字改写仍会保留；iOS 清理网站数据会同时移除记录。</p>
+          </section>
+        </form>
+
+        <section class="settings-section privacy-section" aria-labelledby="privacy-heading">
+          <h2 id="privacy-heading">数据与隐私</h2>
+          <p>话题和语音请求直接从此设备发往 Google Gemini，不经过 Cadence 中转。复盘本、收藏与录音均仅存于 localStorage。清除学习记录不会影响 API Key 与偏好。</p>
+          <button id="clear-learning-data" class="secondary-button danger-outline" type="button"><svg class="icon"><use href="#i-trash"/></svg>清除全部学习记录</button>
+        </section>
+      </section>
+    </main>
+  </div>
+
+  <section id="call-view" class="call-view" aria-label="Cadence 实时通话" aria-modal="true" role="dialog" hidden>
+    <header class="call-header">
+      <div class="call-heading"><span class="live-dot" aria-hidden="true"></span><span id="call-status">正在连接</span><time id="call-timer">00:00</time></div>
+      <button id="end-call-top" class="call-close" type="button" aria-label="结束通话"><svg class="icon"><use href="#i-close"/></svg></button>
+    </header>
+    <div class="phrase-dock">
+      <button id="phrase-dock-toggle" class="phrase-dock-toggle" type="button" aria-expanded="true">
+        <span>今天的预习句</span><span id="used-phrase-count">0 / 0 已用上</span><svg class="icon"><use href="#i-chevron"/></svg>
+      </button>
+      <div id="call-phrase-list" class="call-phrase-list"></div>
+    </div>
+    <div class="call-main">
+      <div class="orb-stage">
+        <canvas id="voice-orb" width="560" height="560" aria-label="随声音呼吸的暖光球体"></canvas>
+        <p id="orb-caption">正在接通你的教练…</p>
+      </div>
+      <div class="live-transcript" aria-live="polite" aria-atomic="false">
+        <p id="live-user-text" class="user-transcript"></p>
+        <p id="live-coach-text" class="coach-transcript"></p>
+      </div>
+      <section class="recast-stream" aria-labelledby="recast-heading">
+        <div class="recast-heading-row"><h2 id="recast-heading">地道改写</h2><span>不打断，只轻轻记下</span></div>
+        <div id="recast-list" class="recast-list" aria-live="polite"></div>
+      </section>
+    </div>
+    <div class="call-controls">
+      <button id="mute-mic" class="round-control" type="button" aria-label="静音麦克风" aria-pressed="false"><svg class="icon"><use href="#i-mic"/></svg><span>静音</span></button>
+      <button id="end-call" class="end-call-button" type="button"><svg class="icon"><use href="#i-phone"/></svg><span>结束通话</span></button>
+      <button id="mute-coach" class="round-control" type="button" aria-label="关闭教练声音" aria-pressed="false"><svg class="icon"><use href="#i-volume"/></svg><span>声音</span></button>
+    </div>
+  </section>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

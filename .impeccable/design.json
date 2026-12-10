@@ -1,0 +1,110 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-10T20:27:25Z",
+  "title": "Design System: Cadence",
+  "extensions": {
+    "colorMeta": {
+      "primary": { "role": "primary", "displayName": "赤陶暖橙", "canonical": "#D96B43", "tonalRamp": ["oklch(18% .045 39)", "oklch(28% .075 39)", "oklch(38% .11 39)", "oklch(48% .15 39)", "oklch(58% .17 39)", "oklch(68% .155 39)", "oklch(80% .11 39)", "oklch(94% .035 39)"] },
+      "primary-dark": { "role": "primary", "displayName": "深赤陶", "canonical": "#A94525", "tonalRamp": ["oklch(16% .035 38)", "oklch(25% .065 38)", "oklch(34% .10 38)", "oklch(43% .13 38)", "oklch(52% .15 38)", "oklch(64% .14 38)", "oklch(79% .095 38)", "oklch(94% .03 38)"] },
+      "paper": { "role": "neutral", "displayName": "日间纸面", "canonical": "#FAF7F2", "tonalRamp": ["oklch(18% .008 70)", "oklch(29% .01 70)", "oklch(41% .012 70)", "oklch(54% .014 70)", "oklch(67% .016 70)", "oklch(79% .018 70)", "oklch(89% .018 70)", "oklch(98% .012 70)"] },
+      "paper-deep": { "role": "neutral", "displayName": "深纸色", "canonical": "#F2ECE3", "tonalRamp": ["oklch(18% .01 66)", "oklch(29% .014 66)", "oklch(41% .018 66)", "oklch(54% .022 66)", "oklch(67% .026 66)", "oklch(79% .03 66)", "oklch(88% .032 66)", "oklch(95% .025 66)"] },
+      "ink": { "role": "neutral", "displayName": "浓墨", "canonical": "#1C1B18", "tonalRamp": ["oklch(15% .008 60)", "oklch(22% .01 60)", "oklch(31% .012 60)", "oklch(43% .014 60)", "oklch(57% .016 60)", "oklch(71% .018 60)", "oklch(84% .018 60)", "oklch(96% .012 60)"] },
+      "muted": { "role": "neutral", "displayName": "暖灰", "canonical": "#6E6A63", "tonalRamp": ["oklch(17% .008 64)", "oklch(27% .01 64)", "oklch(38% .012 64)", "oklch(49% .014 64)", "oklch(60% .016 64)", "oklch(72% .018 64)", "oklch(84% .016 64)", "oklch(95% .012 64)"] },
+      "line": { "role": "neutral", "displayName": "纸边线", "canonical": "#E6DFD5", "tonalRamp": ["oklch(18% .009 66)", "oklch(30% .012 66)", "oklch(43% .015 66)", "oklch(56% .018 66)", "oklch(69% .021 66)", "oklch(80% .024 66)", "oklch(88% .025 66)", "oklch(95% .018 66)"] },
+      "sage": { "role": "secondary", "displayName": "鼠尾草绿", "canonical": "#4A7C59", "tonalRamp": ["oklch(17% .025 145)", "oklch(26% .04 145)", "oklch(35% .06 145)", "oklch(45% .08 145)", "oklch(55% .10 145)", "oklch(66% .095 145)", "oklch(80% .07 145)", "oklch(94% .025 145)"] },
+      "night": { "role": "neutral", "displayName": "沉浸暖黑", "canonical": "#151412", "tonalRamp": ["oklch(12% .006 58)", "oklch(20% .008 58)", "oklch(30% .01 58)", "oklch(42% .012 58)", "oklch(55% .014 58)", "oklch(69% .016 58)", "oklch(83% .016 58)", "oklch(95% .012 58)"] },
+      "night-text": { "role": "neutral", "displayName": "通话米白", "canonical": "#F4EEE4", "tonalRamp": ["oklch(18% .01 67)", "oklch(30% .013 67)", "oklch(43% .016 67)", "oklch(56% .02 67)", "oklch(69% .024 67)", "oklch(80% .028 67)", "oklch(89% .03 67)", "oklch(95% .025 67)"] }
+    },
+    "typographyMeta": {
+      "display": { "displayName": "Editorial Display", "purpose": "今日与复盘页面的主标题。" },
+      "headline": { "displayName": "Topic Headline", "purpose": "完整显示英文话题。" },
+      "title": { "displayName": "Phrase Title", "purpose": "预习表达与地道改写。" },
+      "body": { "displayName": "Readable Body", "purpose": "中文说明、设置与复盘。" },
+      "label": { "displayName": "Functional Label", "purpose": "状态、筛选、时间与元信息。" }
+    },
+    "shadows": [
+      { "name": "primary-ambient", "value": "0 9px 22px rgba(151, 67, 35, .2)", "purpose": "仅用于固定主行动。" },
+      { "name": "selected-control", "value": "0 2px 9px rgba(49, 36, 22, .08)", "purpose": "分段控件的选中状态。" },
+      { "name": "end-call-neutral", "value": "0 7px 22px rgba(0,0,0,.28)", "purpose": "暖黑界面中的结束通话按钮。" }
+    ],
+    "motion": [
+      { "name": "ease-editorial", "value": "cubic-bezier(.16, 1, .3, 1)", "purpose": "视图、改写卡与勾选的快速收尾。" },
+      { "name": "recast-entry", "value": ".55s cubic-bezier(.16,1,.3,1)", "purpose": "改写从下方进入并轻度去模糊。" },
+      { "name": "reduced-motion", "value": "prefers-reduced-motion: reduce", "purpose": "关闭装饰动画，Canvas 仅以低频音量更新。" }
+    ],
+    "breakpoints": [
+      { "name": "compact", "value": "380px" },
+      { "name": "nav-icons-hidden", "value": "420px" },
+      { "name": "roomy", "value": "700px" },
+      { "name": "two-column", "value": "940px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "赤陶色主行动，使用深色文字保证对比度。",
+      "html": "<button class=\"ds-btn-primary\">开始实时通话</button>",
+      "css": ".ds-btn-primary { min-height:52px; padding:10px 17px; border:0; border-radius:14px; background:#D96B43; color:#1C1B18; box-shadow:0 9px 22px rgba(151,67,35,.2); font:650 14px -apple-system,BlinkMacSystemFont,'PingFang SC',sans-serif; transition:transform .18s,background .18s; } .ds-btn-primary:hover { background:#CA5D36; } .ds-btn-primary:active { transform:scale(.985); } .ds-btn-primary:focus-visible { outline:3px solid rgba(217,107,67,.45); outline-offset:4px; }"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "用于测试连接与不打断流程的次要行动。",
+      "html": "<button class=\"ds-btn-secondary\">测试连接</button>",
+      "css": ".ds-btn-secondary { min-height:44px; padding:10px 16px; border:1px solid #D7CEC2; border-radius:12px; background:transparent; color:#1C1B18; font:600 13px -apple-system,BlinkMacSystemFont,'PingFang SC',sans-serif; } .ds-btn-secondary:hover { background:#F2ECE3; } .ds-btn-secondary:focus-visible { outline:3px solid rgba(217,107,67,.45); outline-offset:4px; }"
+    },
+    {
+      "name": "Scenario Chip",
+      "kind": "chip",
+      "refersTo": "chip-scenario",
+      "description": "轻量场景筛选，选中态使用浅赤陶底。",
+      "html": "<button class=\"ds-chip\" aria-pressed=\"true\">日常闲聊</button>",
+      "css": ".ds-chip { min-height:38px; padding:8px 13px; border:1px solid #DCAA93; border-radius:999px; background:#F7E7DE; color:#A94525; font:650 12px -apple-system,BlinkMacSystemFont,'PingFang SC',sans-serif; } .ds-chip:hover { background:#F2ECE3; } .ds-chip:focus-visible { outline:3px solid rgba(217,107,67,.45); outline-offset:4px; }"
+    },
+    {
+      "name": "Topic Proof",
+      "kind": "card",
+      "refersTo": "card-topic",
+      "description": "以纸色与细线呈现今日话题，不依赖大阴影。",
+      "html": "<article class=\"ds-topic\"><h2>The art of a good tangent</h2><p>从最近的一件小事聊起，看它把对话带到哪里。</p></article>",
+      "css": ".ds-topic { position:relative; overflow:hidden; padding:24px 22px; border:1px solid #E6DFD5; border-radius:16px; background:#F2ECE3; color:#1C1B18; } .ds-topic:after { content:''; position:absolute; right:20px; bottom:0; width:42px; height:3px; background:#D96B43; } .ds-topic h2 { margin:0; font:400 34px/1.1 Georgia,serif; letter-spacing:-.025em; } .ds-topic p { margin:20px 0 0; color:#514C45; font:14px/1.85 -apple-system,BlinkMacSystemFont,'PingFang SC',sans-serif; }"
+    },
+    {
+      "name": "Phrase Row",
+      "kind": "custom",
+      "description": "用编辑规则线组织表达、释义与朗读操作。",
+      "html": "<article class=\"ds-phrase\"><span>01</span><div><h3>That rings a bell.</h3><p>听起来有点印象。</p></div><button aria-label=\"朗读\">Play</button></article>",
+      "css": ".ds-phrase { display:grid; grid-template-columns:24px minmax(0,1fr) 42px; gap:8px; align-items:start; padding:20px 0 16px; border-top:1px solid #E6DFD5; border-bottom:1px solid #E6DFD5; color:#1C1B18; } .ds-phrase>span { padding-top:5px; color:#8C8072; font:italic 13px Georgia,serif; } .ds-phrase h3 { margin:0; font:400 19px/1.35 Georgia,serif; } .ds-phrase p { margin:6px 0 0; color:#6E6A63; font:12px/1.6 -apple-system,BlinkMacSystemFont,'PingFang SC',sans-serif; } .ds-phrase button { width:42px; height:42px; border:1px solid #E6DFD5; border-radius:50%; background:transparent; color:#A94525; font-size:10px; } .ds-phrase button:focus-visible { outline:3px solid rgba(217,107,67,.45); outline-offset:4px; }"
+    },
+    {
+      "name": "Text Field",
+      "kind": "input",
+      "refersTo": "input-field",
+      "description": "近白纸面输入框，焦点态与品牌色一致。",
+      "html": "<input class=\"ds-input\" type=\"password\" placeholder=\"在 Google AI Studio 中获取\" aria-label=\"Gemini API Key\">",
+      "css": ".ds-input { width:100%; min-height:49px; padding:12px 14px; border:1px solid #D7CEC2; border-radius:12px; background:#FFFDFA; color:#1C1B18; caret-color:#D96B43; font:14px -apple-system,BlinkMacSystemFont,'PingFang SC',sans-serif; } .ds-input::placeholder { color:#777169; } .ds-input:focus-visible { outline:3px solid rgba(217,107,67,.45); outline-offset:4px; }"
+    },
+    {
+      "name": "Live Recast",
+      "kind": "custom",
+      "description": "暖黑通话中的非阻断地道改写。",
+      "html": "<article class=\"ds-recast\"><p>You said · My day was very chaotic.</p><h3>It’s been one of those days.</h3><div>用这句话自然概括状况不断的一天。</div></article>",
+      "css": ".ds-recast { padding:15px; border:1px solid #3B352D; border-radius:14px; background:#211F1B; color:#F4EEE4; } .ds-recast p { margin:0; color:#B6AA9B; font:12px/1.5 -apple-system,BlinkMacSystemFont,'PingFang SC',sans-serif; } .ds-recast h3 { margin:9px 0 0; color:#F1C4A9; font:400 18px/1.35 Georgia,serif; } .ds-recast div { margin-top:7px; color:#C3B7A7; font:12px/1.6 -apple-system,BlinkMacSystemFont,'PingFang SC',sans-serif; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "轻声批注的声音校样",
+    "overview": "Cadence 把学习界面当作一张被温和批注的口语校样：英文表达有编辑出版物的字体温度，中文说明和控件保持直接、克制。信息层级依靠留白、衬线标题和细规则线，而不是仪表盘式卡片矩阵。\n\n通话时，日间纸面完整切换为暖黑现场。声音驱动的暖光球是唯一视觉主角，预习句和地道改写处在上下边缘，不与对话争夺注意力。",
+    "keyCharacteristics": ["纸感浅色学习空间与暖黑通话空间双态并存。", "英文标题和例句使用衬线体，控件与中文说明使用系统无衬线体。", "赤陶色推动行动，鼠尾草绿只表示掌握、连接或正向状态。", "动态服务于声音、打断和纠错反馈，并尊重减少动态效果设置。"],
+    "rules": [
+      { "name": "The 状态色纪律 Rule", "body": "橙色表示“现在可以做”，绿色表示“已经发生的好结果”；不要交换或泛化这两个语义。", "section": "colors" },
+      { "name": "The 英文完整出声 Rule", "body": "英文例句和改写不用横向裁切或渐变遮罩藏起结尾；必要时换行。", "section": "typography" },
+      { "name": "The 纸面优先 Rule", "body": "边框与柔和阴影原则上二选一；不要为普通卡片叠加发光、玻璃和多层 elevation。", "section": "elevation" }
+    ],
+    "dos": ["Do 保留纸面与暖黑的场景切换，让学习工具与沉浸对话各有明确层级。", "Do 让改写不打断对话，并同时提供可读文字。", "Do 使用一致的描边 SVG 图标、明显焦点态和至少 42px 的触控目标。", "Do 在窄屏、较长英文和减少动态效果设置下检查完整内容。"],
+    "donts": ["Don't 把首页变成等大的图标卡片矩阵或数据仪表盘。", "Don't 使用渐变文字、玻璃拟态、彩色边框光晕或装饰性技术字体。", "Don't 用纠错弹窗、评分或强制重复阻断表达心流。", "Don't 把 API Key 放入界面默认值、源码、图标或其他仓库资产。"]
+  }
+}
