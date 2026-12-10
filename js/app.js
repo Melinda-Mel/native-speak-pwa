@@ -14,7 +14,7 @@ import {
 } from "./store.js";
 import { DIFFICULTIES, getTopic, SCENARIOS, testConnection } from "./topic-service.js";
 import { GeminiLiveClient, LIVE_MODELS, VOICES } from "./gemini-live.js";
-import { AudioEngine } from "./audio-engine.js";
+import { AudioEngine, base64ToFloat32 } from "./audio-engine.js";
 
 const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => [...document.querySelectorAll(selector)];
@@ -23,6 +23,13 @@ const escapeHTML = (value = "") => String(value).replace(/[&<>'"]/g, (character)
   "&": "&amp;", "<": "&lt;", ">": "&gt;", "'": "&#39;", '"': "&quot;",
 }[character]));
 const uid = () => globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+const NOVELTY_VOICES = new Set([
+  "Albert", "Bad News", "Bahh", "Bells", "Boing", "Bubbles", "Cellos", "Eddy", "Flo", "Fred",
+  "Good News", "Grandma", "Grandpa", "Jester", "Junior", "Kathy", "Organ", "Ralph", "Reed", "Rocko",
+  "Sandy", "Shelley", "Superstar", "Trinoids", "Whisper", "Wobble", "Zarvox",
+].map((name) => name.toLowerCase()));
+const NATURAL_VOICE = /Natural|Online|Enhanced|Premium|Samantha|Alex|Daniel|Google US English|Aria|Jenny/i;
+const VOICE_PREVIEW_GREETING = "Hi, I'm your Cadence coach. It's really nice to meet you.";
 
 const state = {
   preferences: getPreferences(),
@@ -35,6 +42,7 @@ const state = {
   call: null,
   audioEngine: null,
   liveClient: null,
+  voicePreview: null,
   orbFrame: null,
   toastTimer: null,
   clearDataArmed: false,
@@ -51,6 +59,7 @@ function showToast(message, duration = 4200) {
 
 function showView(view) {
   if (state.call && !$("#call-view").hidden) return;
+  if (view !== "settings" && state.voicePreview) void stopVoicePreview();
   state.view = view;
   for (const name of ["home", "review", "settings"]) $(`#view-${name}`).hidden = name !== view;
   $$(".nav-link").forEach((button) => button.classList.toggle("active", button.dataset.view === view));
@@ -142,21 +151,182 @@ function renderTopic() {
   `).join("");
 }
 
+function selectEnglishVoice(voices) {
+  const english = voices.filter((voice) => {
+    const lang = String(voice.lang || "");
+    return /^en([-_]|$)/i.test(lang) && !NOVELTY_VOICES.has(String(voice.name).toLowerCase());
+  });
+  const enUS = english.filter((voice) => voice.lang.replace(/_/g, "-").toLowerCase() === "en-us");
+  return english.find((voice) => NATURAL_VOICE.test(voice.name)) || enUS[0] || english[0] || null;
+}
+
 function speakEnglish(text, button) {
-  if (!window.speechSynthesis) {
+  const synthesis = window.speechSynthesis;
+  if (!synthesis) {
     showToast("当前浏览器没有系统朗读功能，可在通话中听教练示范。");
     return;
   }
-  window.speechSynthesis.cancel();
-  const utterance = new SpeechSynthesisUtterance(text);
-  utterance.lang = "en-US";
-  utterance.rate = 0.88;
-  const voices = window.speechSynthesis.getVoices();
-  utterance.voice = voices.find((voice) => voice.lang === "en-US") || voices.find((voice) => voice.lang.startsWith("en")) || null;
-  $$(".listen-phrase.playing, #preview-voice.playing").forEach((item) => item.classList.remove("playing"));
-  button?.classList.add("playing");
-  utterance.onend = utterance.onerror = () => button?.classList.remove("playing");
-  window.speechSynthesis.speak(utterance);
+  synthesis.cancel();
+  const speak = (voices) => {
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.lang = "en-US";
+    utterance.rate = 0.88;
+    utterance.voice = selectEnglishVoice(voices);
+    $$(".listen-phrase.playing, #preview-voice.playing").forEach((item) => item.classList.remove("playing"));
+    button?.classList.add("playing");
+    utterance.onend = utterance.onerror = () => button?.classList.remove("playing");
+    synthesis.speak(utterance);
+  };
+  const voices = synthesis.getVoices();
+  if (voices.length) {
+    speak(voices);
+    return;
+  }
+  let started = false;
+  const start = () => {
+    if (started) return;
+    started = true;
+    window.clearTimeout(timeout);
+    speak(synthesis.getVoices());
+  };
+  const timeout = window.setTimeout(start, 600);
+  synthesis.addEventListener?.("voiceschanged", start, { once: true });
+}
+
+function setVoicePreviewButton(label, disabled = false) {
+  const button = $("#preview-voice");
+  button.disabled = disabled;
+  button.innerHTML = `${icon("play")}${label}`;
+}
+
+async function stopVoicePreview(preview = state.voicePreview) {
+  if (!preview || preview.stopping) return;
+  preview.stopping = true;
+  const isCurrent = state.voicePreview === preview;
+  if (isCurrent) state.voicePreview = null;
+  window.clearTimeout(preview.timeout);
+  preview.live?.close();
+  for (const source of preview.sources) {
+    try { source.stop(); } catch { }
+    try { source.disconnect(); } catch { }
+  }
+  preview.sources.clear();
+  if (preview.context.state !== "closed") {
+    try { await preview.context.close(); } catch { }
+  }
+  if (isCurrent) setVoicePreviewButton("试听教练音色");
+}
+
+function playVoicePreviewAudio(preview, base64) {
+  if (state.voicePreview !== preview || preview.context.state === "closed") return;
+  try {
+    const samples = base64ToFloat32(base64);
+    if (!samples.length) return;
+    const buffer = preview.context.createBuffer(1, samples.length, 24000);
+    buffer.copyToChannel(samples, 0);
+    const source = preview.context.createBufferSource();
+    source.buffer = buffer;
+    source.connect(preview.context.destination);
+    const now = preview.context.currentTime;
+    const startAt = preview.nextPlayTime > now ? preview.nextPlayTime : now + 0.04;
+    preview.nextPlayTime = startAt + buffer.duration;
+    preview.receivedAudio = true;
+    preview.sources.add(source);
+    source.addEventListener("ended", () => {
+      preview.sources.delete(source);
+      source.disconnect();
+      if (preview.turnComplete && !preview.sources.size) void stopVoicePreview(preview);
+    }, { once: true });
+    source.start(startAt);
+  } catch {
+    showToast("音色音频播放失败，请重试。");
+    void stopVoicePreview(preview);
+  }
+}
+
+async function previewCoachVoice() {
+  if (state.voicePreview) return;
+  const button = $("#preview-voice");
+  const apiKey = $("#api-key-input").value.trim() || getApiKey();
+  if (!apiKey) {
+    showToast("填入 API Key 可试听真实教练音色，当前使用自然系统语音。");
+    speakEnglish(VOICE_PREVIEW_GREETING, button);
+    return;
+  }
+  const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+  if (!AudioContextClass) {
+    showToast("当前浏览器无法播放教练音色，请使用最新版 Safari。");
+    return;
+  }
+  window.speechSynthesis?.cancel();
+  button.classList.remove("playing");
+  let context;
+  try {
+    context = new AudioContextClass({ latencyHint: "interactive" });
+  } catch {
+    showToast("音频初始化失败，请重试。");
+    return;
+  }
+  const resumePromise = context.resume();
+  const preview = {
+    context,
+    live: null,
+    sources: new Set(),
+    nextPlayTime: 0,
+    turnComplete: false,
+    receivedAudio: false,
+    connected: false,
+    stopping: false,
+    timeout: null,
+  };
+  state.voicePreview = preview;
+  setVoicePreviewButton("正在连接教练音色…", true);
+  preview.timeout = window.setTimeout(() => {
+    if (state.voicePreview !== preview) return;
+    showToast("音色试听响应超时，请检查网络或切换模型后重试。");
+    void stopVoicePreview(preview);
+  }, 20000);
+  const live = new GeminiLiveClient(apiKey, {
+    onReady: () => {
+      if (state.voicePreview !== preview) return;
+      preview.connected = true;
+      setVoicePreviewButton("正在播放教练音色…", true);
+      preview.live?.sendClientContent(`Please say exactly this one warm greeting and nothing else: "${VOICE_PREVIEW_GREETING}"`);
+    },
+    onAudio: (audio) => playVoicePreviewAudio(preview, audio),
+    onTurnComplete: () => {
+      if (state.voicePreview !== preview) return;
+      preview.turnComplete = true;
+      preview.live?.close();
+      if (!preview.receivedAudio) showToast("教练已回复，但没有收到音频，请切换模型后重试。");
+      if (!preview.sources.size) void stopVoicePreview(preview);
+    },
+    onError: (error) => {
+      if (preview.connected && state.voicePreview === preview) showToast(error.message);
+    },
+    onClose: ({ manual }) => {
+      if (!manual && state.voicePreview === preview) {
+        if (!preview.turnComplete) showToast("音色试听连接中断，请重试。");
+        void stopVoicePreview(preview);
+      }
+    },
+  });
+  preview.live = live;
+  try {
+    await Promise.all([
+      resumePromise,
+      live.connect({
+        model: $("#model-select").value,
+        voice: $("#voice-select").value,
+        topic: state.topic,
+        preferences: state.preferences,
+        systemInstruction: "You are Cadence, an English speaking coach recording a voice preview. Speak one short, warm, natural English greeting. Do not ask a question, teach, add explanations, or call a tool.",
+      }),
+    ]);
+  } catch (error) {
+    if (state.voicePreview === preview) showToast(error.message || "音色试听连接失败，请重试。");
+    await stopVoicePreview(preview);
+  }
 }
 
 function fillSettings() {
@@ -426,10 +596,11 @@ async function startCall() {
   const audioPromise = engine.start({ recording: state.preferences.saveRecording });
   const live = new GeminiLiveClient(getApiKey(), {
     onReady: () => {
-      if (!state.call) return;
+      if (!state.call || state.call.ending) return;
       state.call.connected = true;
       $("#call-view").classList.add("connected");
       setCallStatus("实时通话中", "教练正在开口，接下来顺其自然…");
+      live.sendClientContent(`The call is connected. Begin now by saying today's coach opening exactly as written: "${state.topic.coachOpening}" Do not add a preamble or ask another question.`);
     },
     onAudio: (audio) => {
       engine.playBase64PCM(audio);
@@ -738,9 +909,7 @@ function bindEvents() {
   $("#model-select").addEventListener("change", saveCallPreferences);
   $("#voice-select").addEventListener("change", saveCallPreferences);
   $("#recording-toggle").addEventListener("change", saveCallPreferences);
-  $("#preview-voice").addEventListener("click", (event) => {
-    if (state.topic?.phrases?.[0]) speakEnglish(state.topic.phrases[0].example, event.currentTarget);
-  });
+  $("#preview-voice").addEventListener("click", previewCoachVoice);
   $("#clear-learning-data").addEventListener("click", () => {
     if (!state.clearDataArmed) {
       state.clearDataArmed = true;
@@ -789,6 +958,7 @@ function bindEvents() {
     }
   });
   window.addEventListener("pagehide", () => {
+    void stopVoicePreview();
     state.liveClient?.close();
     state.audioEngine?.stream?.getTracks().forEach((track) => track.stop());
   });

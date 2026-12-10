@@ -31,7 +31,7 @@ function pcmToBase64(pcm) {
   return btoa(binary);
 }
 
-function base64ToFloat32(base64) {
+export function base64ToFloat32(base64) {
   const binary = atob(base64);
   const bytes = new Uint8Array(binary.length);
   for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
@@ -204,7 +204,8 @@ export class AudioEngine {
       const source = this.context.createBufferSource();
       source.buffer = buffer;
       source.connect(this.outputGain);
-      const startAt = Math.max(this.context.currentTime + 0.025, this.nextPlayTime);
+      const now = this.context.currentTime;
+      const startAt = this.nextPlayTime > now ? this.nextPlayTime : now + 0.04;
       source.start(startAt);
       this.nextPlayTime = startAt + buffer.duration;
       this.playbackSources.add(source);

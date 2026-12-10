@@ -71,7 +71,7 @@ export class GeminiLiveClient {
     this.setupTimer = null;
   }
 
-  connect({ model, voice, topic, preferences }) {
+  connect({ model, voice, topic, preferences, systemInstruction = "" }) {
     this.manualClose = false;
     const endpoint = `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=${encodeURIComponent(this.apiKey)}`;
     const setup = {
@@ -83,7 +83,7 @@ export class GeminiLiveClient {
         },
         inputAudioTranscription: {},
         outputAudioTranscription: {},
-        systemInstruction: { parts: [{ text: buildSystemInstruction(topic, preferences) }] },
+        systemInstruction: { parts: [{ text: systemInstruction || buildSystemInstruction(topic, preferences) }] },
         tools: [{ functionDeclarations: FUNCTION_DECLARATIONS }],
       },
     };
@@ -195,12 +195,17 @@ export class GeminiLiveClient {
     this.send({ realtimeInput: { mediaChunks: [{ mimeType: "audio/pcm;rate=16000", data }] } });
   }
 
+  sendClientContent(text, turnComplete = true) {
+    if (!this.ready || !text) return;
+    this.send({ clientContent: { turns: [{ role: "user", parts: [{ text }] }], turnComplete } });
+  }
+
   send(payload) {
     if (this.socket?.readyState !== WebSocket.OPEN) return;
     try {
       this.socket.send(JSON.stringify(payload));
     } catch {
-      this.callbacks.onError?.(new Error("音频发送中断，请结束通话后重试。"));
+      this.callbacks.onError?.(new Error("实时消息发送中断，请结束后重试。"));
     }
   }
 
