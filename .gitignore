@@ -3,6 +3,4 @@
 .env.*
 *.local
 node_modules/
-.impeccable/review/
-.impeccable/chrome-profile/
-.impeccable/surface-brief-body.md
+.impeccable/
