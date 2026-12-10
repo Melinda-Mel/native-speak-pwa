@@ -15,7 +15,7 @@ python3 -m http.server 8080
 ## 使用
 
 1. 在设置页粘贴自己的 Gemini API Key。Key 仅保存到当前浏览器 `localStorage` 的 `cadence_gemini_api_key`，仓库不包含任何凭据。
-2. 选择 B1 / B2 / C1 难度与练习场景。联网且有 Key 时由 `gemini-2.5-flash` 生成话题和 6–8 句预习表达；无 Key 或请求失败时使用内置题库。
+2. 选择 B1 / B2 / C1 难度与练习场景。联网且有 Key 时由 `gemini-3.5-flash-lite` 生成话题和 6–8 句预习表达；无 Key 或请求失败时使用内置题库。
 3. 允许麦克风权限，开始 Gemini Live 双向音频通话。教练会通过 Function Calling 弹出地道改写卡并点亮预习句。
 4. 挂断后，对话片段、改写、预习命中与可用录音会保存在本机复盘本，支持收藏、回听和删除。
 

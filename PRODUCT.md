@@ -29,7 +29,7 @@ Cadence 每天围绕一个适合当前难度与场景的话题，先提供 6–8
 
 ## Capabilities and Constraints
 
-- 每日话题与预习句由 `gemini-2.5-flash` 生成；无 API Key 或离线时使用内置题库。
+- 每日话题与预习句由 `gemini-3.5-flash-lite` 生成；无 API Key 或离线时使用内置题库。
 - 实时语音使用 Gemini Live API 双向音频 WebSocket，支持输入/输出转写、Function Calling 与自然打断。
 - API Key 只能由用户在设置页输入并保存到当前浏览器 `localStorage`，严禁进入仓库。
 - 复盘记录、偏好、收藏与通话录音只保存在本机浏览器。

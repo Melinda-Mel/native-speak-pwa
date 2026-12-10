@@ -173,7 +173,7 @@ Difficulty: ${difficulty}. B1 means easy-to-use fluent expressions; B2 means nat
 Scenario: ${scenarioLabel}.
 Return only JSON with exactly this shape: {"topicTitle":"short engaging English title","topicPrompt":"one or two Simplified Chinese sentences inviting a personal conversation","coachOpening":"one warm English opening turn with one question","phrases":[{"id":"phrase-1","english":"natural reusable expression","meaningZh":"concise Simplified Chinese meaning","nuanceTip":"short Simplified Chinese nuance or usage tip","example":"natural English example sentence"}]}.
 Provide 6 to 8 phrases. Avoid textbook clichés unless they are genuinely common. Do not include pronunciation guides, scoring, markdown, or extra fields.`;
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(apiKey)}`;
   const response = await fetchWithTimeout(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -225,18 +225,18 @@ export async function getTopic({ apiKey, difficulty, scenario, force = false } =
 export async function testConnection(apiKey) {
   if (!apiKey.trim()) return { ok: false, message: "请先粘贴 API Key，再测试连接。" };
   try {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey.trim())}`;
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(apiKey.trim())}`;
     const response = await fetchWithTimeout(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         contents: [{ role: "user", parts: [{ text: "Reply with exactly: OK" }] }],
-        generationConfig: { maxOutputTokens: 8, temperature: 0 },
+        generationConfig: { maxOutputTokens: 32, temperature: 0 },
       }),
     }, 15000);
     if (!response.ok) {
       if (response.status === 400) return { ok: false, message: "请求格式或 API Key 未被接受，请检查后重试。" };
-      if (response.status === 401 || response.status === 403) return { ok: false, message: "API Key 无效或没有访问 Gemini 2.5 Flash 的权限。" };
+      if (response.status === 401 || response.status === 403) return { ok: false, message: "API Key 无效或没有访问 Gemini 的权限。" };
       if (response.status === 429) return { ok: false, message: "连接成功，但当前额度不足或请求过于频繁。" };
       return { ok: false, message: `服务返回 ${response.status}，请稍后重试。` };
     }
