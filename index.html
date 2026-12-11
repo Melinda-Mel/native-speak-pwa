@@ -50,11 +50,6 @@
         <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
         cadence<span class="wordmark-dot">.</span>
       </button>
-      <nav class="top-nav" aria-label="主导航">
-        <button class="nav-link active" type="button" data-view="home"><svg class="icon"><use href="#i-sun"/></svg><span>今日</span></button>
-        <button class="nav-link" type="button" data-view="review"><svg class="icon"><use href="#i-book"/></svg><span>复盘</span></button>
-        <button class="icon-button settings-button" type="button" data-view="settings" aria-label="设置"><svg class="icon"><use href="#i-settings"/></svg></button>
-      </nav>
     </header>
 
     <main id="main-content">
@@ -122,6 +117,14 @@
           </div>
         </div>
         <footer class="home-footer">你的练习留在你的设备里。<span>Cadence · a little more you, every day.</span></footer>
+      </section>
+
+      <section id="view-dictation" class="view dictation-view" hidden aria-labelledby="dictation-title">
+        <div class="page-heading dictation-heading">
+          <h1 id="dictation-title">把声音，一句一句拆开。</h1>
+          <p>四步精听：先盲听，再逐句听写，红绿对照后按意群跟读。每啃透一篇，距离十篇挑战就近一点。</p>
+        </div>
+        <div id="dictation-mount" class="dictation-mount"></div>
       </section>
 
       <section id="view-review" class="view" hidden aria-labelledby="review-title">
@@ -214,6 +217,13 @@
         </section>
       </section>
     </main>
+
+    <nav class="bottom-nav" aria-label="主导航">
+      <button class="bottom-tab active" type="button" data-view="home" aria-current="page"><svg class="icon"><use href="#i-sun"/></svg><span>今日</span></button>
+      <button class="bottom-tab" type="button" data-view="dictation"><svg class="icon"><use href="#i-headphones"/></svg><span>精听</span></button>
+      <button class="bottom-tab" type="button" data-view="review"><svg class="icon"><use href="#i-book"/></svg><span>复盘</span></button>
+      <button class="bottom-tab" type="button" data-view="settings"><svg class="icon"><use href="#i-settings"/></svg><span>设置</span></button>
+    </nav>
 
     <div class="home-cta-wrap">
       <button id="start-call" class="primary-button start-call-button" type="button" disabled>

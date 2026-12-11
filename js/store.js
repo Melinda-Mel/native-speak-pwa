@@ -13,6 +13,7 @@ const KEYS = {
   customPersonas: "cadence_custom_personas_v1",
   geminiVerified: "cadence_gemini_verified_v1",
   zhipuVerified: "cadence_zhipu_verified_v1",
+  dictationProgress: "cadence_dictation_progress_v1",
 };
 
 const VERIFICATION_KEYS = {
@@ -257,6 +258,52 @@ export function deleteCustomPersona(personaId) {
   return saveCustomPersonas(remaining);
 }
 
+function normalizeDictationEntry(entry) {
+  if (!entry || typeof entry !== "object" || Array.isArray(entry)) return null;
+  const id = String(entry.id || "").trim();
+  const title = String(entry.title || "").trim().slice(0, 140);
+  if (!id || !title) return null;
+  return {
+    id,
+    title,
+    topic: String(entry.topic || "").trim().slice(0, 24),
+    topicLabel: String(entry.topicLabel || "").trim().slice(0, 32),
+    difficulty: ["B1", "B2", "C1"].includes(entry.difficulty) ? entry.difficulty : "B2",
+    accuracy: Math.max(0, Math.min(100, Math.round(Number(entry.accuracy) || 0))),
+    sentenceCount: Math.max(0, Math.min(50, Math.round(Number(entry.sentenceCount) || 0))),
+    source: String(entry.source || "offline").trim().slice(0, 16),
+    completedAt: Number.isNaN(new Date(entry.completedAt).getTime())
+      ? new Date().toISOString()
+      : new Date(entry.completedAt).toISOString(),
+  };
+}
+
+export function normalizeDictationProgress(progress) {
+  const source = progress && typeof progress === "object" && !Array.isArray(progress) ? progress : {};
+  const completed = (Array.isArray(source.completed) ? source.completed : [])
+    .map(normalizeDictationEntry)
+    .filter(Boolean)
+    .slice(0, 50);
+  return { version: 1, completed };
+}
+
+export function getDictationProgress() {
+  return normalizeDictationProgress(read(KEYS.dictationProgress, { version: 1, completed: [] }));
+}
+
+export function saveDictationProgress(progress) {
+  return write(KEYS.dictationProgress, normalizeDictationProgress(progress));
+}
+
+export function clearDictationProgress() {
+  try {
+    localStorage.removeItem(KEYS.dictationProgress);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function getDailyTopic() {
   return read(KEYS.dailyTopic, null);
 }
@@ -317,6 +364,7 @@ export function clearLearningData() {
   try {
     localStorage.removeItem(KEYS.sessions);
     localStorage.removeItem(KEYS.favorites);
+    localStorage.removeItem(KEYS.dictationProgress);
     return true;
   } catch {
     return false;

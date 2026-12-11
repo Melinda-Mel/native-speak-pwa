@@ -37,6 +37,7 @@ import { buildCoachOpeningInstruction, GeminiLiveClient, LIVE_MODELS, VOICES } f
 import { AudioEngine, base64ToFloat32 } from "./audio-engine.js";
 import { generatePersonaImages, generatePhraseSceneImage, queuePhraseSceneImages, testImageConnection } from "./image-service.js";
 import { analyzeUserTurnForRecast, extractCoachExpressions } from "./coach-copilot.js";
+import { createDictationView } from "./dictation-view.js";
 import {
   createCustomPersona,
   CUSTOM_PERSONA_LIMIT,
@@ -166,6 +167,7 @@ const state = {
   clearZhipuKeyArmed: false,
   phraseImageQueue: null,
   phraseImageTargets: new Map(),
+  dictationView: null,
   lightboxPhraseId: null,
   lightboxReturnFocus: null,
 };
@@ -186,13 +188,19 @@ function syncHomeCta() {
 function showView(view) {
   if (state.call && !$("#call-view").hidden) return;
   if (view !== "settings" && state.voicePreview) void stopVoicePreview();
+  if (view !== "dictation") state.dictationView?.stop();
   state.view = view;
-  for (const name of ["home", "review", "settings"]) $(`#view-${name}`).hidden = name !== view;
-  $$(".nav-link").forEach((button) => button.classList.toggle("active", button.dataset.view === view));
-  $(".settings-button").classList.toggle("active", view === "settings");
+  for (const name of ["home", "dictation", "review", "settings"]) $(`#view-${name}`).hidden = name !== view;
+  $$(".bottom-tab").forEach((button) => {
+    const active = button.dataset.view === view;
+    button.classList.toggle("active", active);
+    if (active) button.setAttribute("aria-current", "page");
+    else button.removeAttribute("aria-current");
+  });
   syncHomeCta();
   if (view === "review") renderReview();
   if (view === "settings") fillSettings();
+  if (view === "dictation") state.dictationView?.refresh();
   window.scrollTo({ top: 0, behavior: "auto" });
 }
 
@@ -2212,6 +2220,7 @@ function bindEvents() {
     state.liveClient?.close();
     state.audioEngine?.stream?.getTracks().forEach((track) => track.stop());
     state.phraseImageQueue?.cancel();
+    state.dictationView?.destroy();
   });
 }
 
@@ -2225,6 +2234,7 @@ async function init() {
   renderPersonaSwitcher();
   applyPersonaTheme();
   applyCallPersona();
+  state.dictationView = createDictationView({ mount: $("#dictation-mount"), showToast });
   renderKeyState();
   bindEvents();
   if ("serviceWorker" in navigator && (location.protocol === "https:" || ["localhost", "127.0.0.1"].includes(location.hostname))) {
