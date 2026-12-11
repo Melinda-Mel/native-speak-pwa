@@ -9,6 +9,8 @@ import {
   textsAreSimilar,
 } from "../js/learning-cards.js";
 import {
+  analyzeUserTurnForRecast,
+  extractCoachExpressions,
   normalizeGemAnalysis,
   normalizeRecastAnalysis,
 } from "../js/coach-copilot.js";
@@ -151,6 +153,74 @@ test("live recast card and coach gem card render with distinct markup", () => {
   assert.match(reviewGem, /data-session-id="s1"/);
   assert.match(reviewGem, /data-topic-title="窗口期"/);
   assert.doesNotMatch(reviewGem, /教练刚用了/);
+});
+
+test("copilot posts JSON-mode generateContent and normalizes replies", async () => {
+  const calls = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url, options) => {
+    calls.push({ url: String(url), options });
+    const body = JSON.parse(options.body);
+    assert.equal(body.generationConfig.responseMimeType, "application/json");
+    assert.ok(body.generationConfig.responseSchema);
+    const payload = calls.length === 1
+      ? {
+        needsRecast: true,
+        user_said: "I very like it",
+        native_way: "I really like it",
+        tip_zh: "really 更自然",
+        category: "用词",
+      }
+      : {
+        hasGem: true,
+        expression: "break the ice",
+        meaning_zh: "打破僵局",
+        tip_zh: "初次见面时用",
+        example_from_coach: "Let me break the ice.",
+        category: "习语",
+      };
+    return {
+      ok: true,
+      json: async () => ({ candidates: [{ content: { parts: [{ text: JSON.stringify(payload) }] } }] }),
+    };
+  };
+  try {
+    const recast = await analyzeUserTurnForRecast({
+      apiKey: "test-key",
+      userText: "I very like it",
+      difficulty: "B2",
+      topicTitle: "Cafe chat",
+    });
+    assert.equal(recast.needsRecast, true);
+    assert.equal(recast.native_way, "I really like it");
+    assert.match(calls[0].url, /models\/gemini-3\.5-flash-lite:generateContent\?key=test-key/);
+    assert.match(JSON.parse(calls[0].options.body).contents[0].parts[0].text, /I very like it/);
+    assert.match(JSON.parse(calls[0].options.body).contents[0].parts[0].text, /Cafe chat/);
+
+    const gem = await extractCoachExpressions({
+      apiKey: "test-key",
+      coachText: "Let me break the ice first.",
+      difficulty: "B2",
+      existingPhrases: ["small talk"],
+    });
+    assert.equal(gem.hasGem, true);
+    assert.equal(gem.expression, "break the ice");
+    assert.match(JSON.parse(calls[1].options.body).contents[0].parts[0].text, /small talk/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("copilot failures degrade to empty results instead of throwing", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => ({ ok: false, json: async () => ({}) });
+  try {
+    assert.equal((await analyzeUserTurnForRecast({ apiKey: "k", userText: "I very like it" })).needsRecast, false);
+    assert.equal((await extractCoachExpressions({ apiKey: "k", coachText: "Let me break the ice." })).hasGem, false);
+    assert.equal((await analyzeUserTurnForRecast({ apiKey: "", userText: "hello there" })).needsRecast, false);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
 
 test("sessions store mixed cards and normalize legacy recasts", () => {

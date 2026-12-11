@@ -1343,6 +1343,7 @@ async function endCall({ save = true, review = true } = {}) {
       startedAt: new Date(call.startedAt).toISOString(),
       endedAt: new Date().toISOString(),
       duration: Math.max(1, Math.round((Date.now() - call.startedAt) / 1000)),
+      // One array holds both card kinds; older records without a type read as "recast".
       recasts: call.recasts,
       usedPhraseIds: [...call.usedPhraseIds],
       transcript: call.transcript,
