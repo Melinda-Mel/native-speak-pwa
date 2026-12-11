@@ -28,6 +28,16 @@ import {
 import { GeminiLiveClient, LIVE_MODELS, VOICES } from "./gemini-live.js";
 import { AudioEngine, base64ToFloat32 } from "./audio-engine.js";
 import { generatePhraseSceneImage, queuePhraseSceneImages, testImageConnection } from "./image-service.js";
+import { analyzeUserTurnForRecast, extractCoachExpressions } from "./coach-copilot.js";
+import {
+  CARD_TYPE_COACH_GEM,
+  cardType,
+  countLearningCards,
+  isDuplicateCard,
+  normalizeCardText,
+  renderLearningCard,
+  textsAreSimilar,
+} from "./learning-cards.js";
 
 const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => [...document.querySelectorAll(selector)];
@@ -703,18 +713,14 @@ function formatSessionDate(value) {
   return new Intl.DateTimeFormat("zh-CN", { month: "long", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false }).format(date);
 }
 
-function recastTemplate(recast, sessionId, topicTitle, dark = false) {
-  const favorite = isFavorite(recast.id);
-  return `
-    <article class="${dark ? "recast-card" : "review-recast"}" data-recast-id="${recast.id}">
-      <p class="you-said">${dark ? "<strong>You said</strong>" : "<span>You said</span>"}${escapeHTML(recast.user_said)}</p>
-      <h3>${escapeHTML(recast.native_way)}</h3>
-      <p class="tip">${escapeHTML(recast.tip_zh)}</p>
-      <span class="category-tag">${escapeHTML(recast.category || "地道表达")}</span>
-      <button class="recast-listen-button" type="button" data-listen-recast="${recast.id}" aria-label="朗读这条地道改写">${icon("volume")}</button>
-      <button class="favorite-button ${favorite ? "active" : ""}" type="button" data-favorite="${recast.id}" data-session-id="${sessionId}" data-topic-title="${escapeHTML(topicTitle)}" aria-label="${favorite ? "取消收藏" : "收藏"}这条改写" aria-pressed="${favorite}">${icon("star")}</button>
-    </article>
-  `;
+function recastTemplate(card, sessionId, topicTitle, dark = false) {
+  return renderLearningCard(card, {
+    context: dark ? "live" : "review",
+    sessionId,
+    topicTitle,
+    favorite: isFavorite(card.id),
+    icon,
+  });
 }
 
 function transcriptTemplate(transcript) {
@@ -742,24 +748,25 @@ function renderReview() {
         <p>收藏于 ${formatSessionDate(recast.favoritedAt)}</p>
         ${recastTemplate(recast, recast.sessionId || "", recast.topicTitle || "Cadence 练习")}
       </section>
-    `).join("") : emptyState("star", "留住那句“我也想这样说”。", "通话中或复盘时点亮星标，地道改写就会收进这里。", "");
+    `).join("") : emptyState("star", "留住那句“我也想这样说”。", "通话中或复盘时点亮星标，地道改写与教练金句就会收进这里。", "");
     return;
   }
 
   if (!sessions.length) {
-    $("#review-content").innerHTML = emptyState("book", "第一段对话，值得期待。", "结束一次实时通话后，话题、地道改写、预习命中与录音会自动收进这里。", '<button class="secondary-button" type="button" data-view="home">去今日话题</button>');
+    $("#review-content").innerHTML = emptyState("book", "第一段对话，值得期待。", "结束一次实时通话后，话题、地道改写、教练金句与录音会自动收进这里。", '<button class="secondary-button" type="button" data-view="home">去今日话题</button>');
     return;
   }
 
   $("#review-content").innerHTML = sessions.map((session) => {
     const expanded = state.expandedSessions.has(session.id);
+    const counts = countLearningCards(session.recasts);
     return `
       <article class="session-item" data-session="${session.id}">
         <div class="session-summary">
           <div>
             <p class="session-date">${formatSessionDate(session.endedAt)}</p>
             <h2>${escapeHTML(session.topicTitle)}</h2>
-            <p class="session-stats">${formatDuration(session.duration)} · ${session.recasts?.length || 0} 条改写 · ${session.usedPhraseIds?.length || 0} 句预习命中${session.audioData ? " · 可回听" : ""}</p>
+            <p class="session-stats">${formatDuration(session.duration)} · ${counts.recasts} 条改写${counts.gems ? ` · ${counts.gems} 句教练金句` : ""} · ${session.usedPhraseIds?.length || 0} 句预习命中${session.audioData ? " · 可回听" : ""}</p>
           </div>
           <button class="session-expand" type="button" data-expand-session="${session.id}" aria-expanded="${expanded}" aria-label="${expanded ? "收起" : "展开"}本次复盘">${icon("chevron")}</button>
         </div>
@@ -767,7 +774,7 @@ function renderReview() {
           ${session.audioData ? `<div class="session-audio"><strong>回听这次对话</strong><p>录音只保存在当前浏览器。</p><audio controls preload="none" data-session-audio="${session.id}"></audio></div>` : '<p class="field-note">本次没有保存录音，文字复盘仍可查看。</p>'}
           ${transcriptTemplate(session.transcript)}
           <div class="recast-review-list">
-            ${session.recasts?.length ? session.recasts.map((recast) => recastTemplate(recast, session.id, session.topicTitle)).join("") : '<p class="field-note">这次没有产生改写卡。下次继续自然表达就好。</p>'}
+            ${session.recasts?.length ? session.recasts.map((card) => recastTemplate(card, session.id, session.topicTitle)).join("") : '<p class="field-note">这次没有产生改写或金句卡。下次继续自然表达就好。</p>'}
           </div>
           <div class="session-footer-actions"><button class="text-button danger-text" type="button" data-delete-session="${session.id}">${icon("trash")} 删除这条记录</button></div>
         </div>
@@ -798,12 +805,13 @@ function findRecast(recastId) {
 function handleFavorite(recastId, sessionId, topicTitle) {
   const recast = findRecast(recastId);
   if (!recast) return;
+  const actionLabel = cardType(recast) === CARD_TYPE_COACH_GEM ? "这句金句" : "这条改写";
   toggleFavorite(recast, sessionId, topicTitle);
   $$(`[data-favorite="${CSS.escape(recastId)}"]`).forEach((button) => {
     const active = isFavorite(recastId);
     button.classList.toggle("active", active);
     button.setAttribute("aria-pressed", String(active));
-    button.setAttribute("aria-label", `${active ? "取消收藏" : "收藏"}这条改写`);
+    button.setAttribute("aria-label", `${active ? "取消收藏" : "收藏"}${actionLabel}`);
   });
   if (state.view === "review" && !$("#view-review").hidden) renderReview();
 }
@@ -945,6 +953,7 @@ function appendTranscript(role, text) {
 function finalizeTranscript() {
   const call = state.call;
   if (!call) return;
+  const finalized = [];
   for (const role of ["user", "coach"]) {
     const bufferKey = role === "user" ? "userBuffer" : "coachBuffer";
     const text = call[bufferKey].trim();
@@ -953,6 +962,7 @@ function finalizeTranscript() {
     const duplicate = Boolean(lastTurn) && normalizeTranscriptWhitespace(lastTurn.text) === normalizeTranscriptWhitespace(text);
     if (text && !duplicate) {
       call.transcript.push({ role, text });
+      finalized.push({ role, text });
       const message = call.activeMessages[role];
       if (message) {
         message.querySelector(".feed-bubble").textContent = text;
@@ -964,6 +974,10 @@ function finalizeTranscript() {
     }
     call.activeMessages[role] = null;
     call[bufferKey] = "";
+  }
+  for (const turn of finalized) {
+    if (turn.role === "user") scheduleUserTurnReview(call, turn.text);
+    else scheduleCoachTurnGem(call, turn.text);
   }
   removeListeningBubble();
   scrollLiveFeed(true);
@@ -1060,12 +1074,16 @@ function handleToolCall(call) {
     if (!args.user_said || !args.native_way || !args.tip_zh) return;
     const recast = {
       id: uid(),
+      type: "recast",
+      source: "live",
       user_said: String(args.user_said),
       native_way: String(args.native_way),
       tip_zh: String(args.tip_zh),
       category: String(args.category || "地道表达"),
       createdAt: new Date().toISOString(),
     };
+    active.liveRecastTexts.push(recast.user_said);
+    if (isDuplicateCard(active.recasts, recast)) return;
     active.recasts.push(recast);
     $("#recast-list .recast-empty")?.remove();
     $("#recast-list").insertAdjacentHTML("beforeend", recastTemplate(recast, active.id, state.topic.topicTitle, true));
@@ -1075,6 +1093,126 @@ function handleToolCall(call) {
     const phrase = resolveToolPhrase(args);
     if (phrase) markPhraseUsed(phrase);
   }
+}
+
+const COPILOT_REVIEW_DELAY_MS = 1200;
+const COACH_GEM_COOLDOWN_MS = 8000;
+const COPILOT_FLUSH_TIMEOUT_MS = 2800;
+
+function countEnglishWords(text) {
+  return String(text || "").trim().split(/\s+/).filter((word) => /[a-z0-9]/i.test(word)).length;
+}
+
+function hasLiveRecastForTurn(call, userText) {
+  return call.liveRecastTexts.some((said) => textsAreSimilar(said, userText));
+}
+
+function appendLearningCard(call, card) {
+  if (state.call !== call) return;
+  call.recasts.push(card);
+  $("#recast-list .recast-empty")?.remove();
+  $("#recast-list").insertAdjacentHTML("beforeend", recastTemplate(card, call.id, state.topic.topicTitle, true));
+  scrollLiveFeed(true);
+}
+
+function trackCopilotTask(call, task) {
+  call.copilotTasks.add(task);
+  task.catch(() => {}).finally(() => call.copilotTasks.delete(task));
+}
+
+function scheduleUserTurnReview(call, text) {
+  const apiKey = getApiKey();
+  if (!apiKey || countEnglishWords(text) < 4) return;
+  const run = () => {
+    window.clearTimeout(timer);
+    call.userReviewTimers.delete(timer);
+    if (state.call !== call) return;
+    if (hasLiveRecastForTurn(call, text)) return;
+    trackCopilotTask(call, reviewUserTurnWithCopilot(call, text, apiKey));
+  };
+  const timer = window.setTimeout(run, COPILOT_REVIEW_DELAY_MS);
+  call.userReviewTimers.set(timer, run);
+}
+
+async function reviewUserTurnWithCopilot(call, text, apiKey) {
+  const existingRecasts = call.recasts
+    .filter((card) => cardType(card) !== CARD_TYPE_COACH_GEM)
+    .map((card) => card.native_way)
+    .slice(-12);
+  const result = await analyzeUserTurnForRecast({
+    apiKey,
+    userText: text,
+    difficulty: state.preferences.difficulty,
+    topicTitle: state.topic?.topicTitle || "",
+    existingRecasts,
+  });
+  if (state.call !== call || !result.needsRecast) return;
+  if (hasLiveRecastForTurn(call, text)) return;
+  const card = {
+    id: uid(),
+    type: "recast",
+    source: "copilot",
+    user_said: result.user_said || text,
+    native_way: result.native_way,
+    tip_zh: result.tip_zh,
+    category: result.category || "地道表达",
+    createdAt: new Date().toISOString(),
+  };
+  if (isDuplicateCard(call.recasts, card)) return;
+  if (normalizeCardText(card.native_way) === normalizeCardText(card.user_said)) return;
+  appendLearningCard(call, card);
+}
+
+function scheduleCoachTurnGem(call, text) {
+  const apiKey = getApiKey();
+  if (!apiKey || countEnglishWords(text) < 6) return;
+  const existingPhrases = [
+    ...(state.topic?.phrases || []).map((phrase) => phrase.english),
+    ...call.recasts.filter((card) => cardType(card) === CARD_TYPE_COACH_GEM).map((card) => card.native_way),
+  ].filter(Boolean);
+  trackCopilotTask(call, extractCoachGemForTurn(call, text, apiKey, existingPhrases));
+}
+
+async function extractCoachGemForTurn(call, text, apiKey, existingPhrases) {
+  const result = await extractCoachExpressions({
+    apiKey,
+    coachText: text,
+    difficulty: state.preferences.difficulty,
+    existingPhrases,
+  });
+  if (state.call !== call || !result.hasGem) return;
+  if (!normalizeCardText(text).includes(normalizeCardText(result.expression))) return;
+  if (Date.now() - call.lastGemAt < COACH_GEM_COOLDOWN_MS) return;
+  const card = {
+    id: uid(),
+    type: CARD_TYPE_COACH_GEM,
+    source: "copilot",
+    native_way: result.expression,
+    meaning_zh: result.meaning_zh,
+    tip_zh: result.tip_zh,
+    example_from_coach: result.example_from_coach,
+    category: result.category || "教练金句",
+    createdAt: new Date().toISOString(),
+  };
+  if (isDuplicateCard(call.recasts, card)) return;
+  call.lastGemAt = Date.now();
+  appendLearningCard(call, card);
+}
+
+async function flushCopilot(call, timeout = COPILOT_FLUSH_TIMEOUT_MS) {
+  for (const [timer, run] of [...call.userReviewTimers]) {
+    window.clearTimeout(timer);
+    call.userReviewTimers.delete(timer);
+    run();
+  }
+  if (!call.copilotTasks.size) return;
+  const pending = [...call.copilotTasks];
+  let timer = null;
+  await Promise.race([
+    Promise.allSettled(pending),
+    new Promise((resolve) => { timer = window.setTimeout(resolve, timeout); }),
+  ]);
+  window.clearTimeout(timer);
 }
 
 async function startCall() {
@@ -1090,6 +1228,10 @@ async function startCall() {
     id: uid(),
     startedAt: Date.now(),
     recasts: [],
+    liveRecastTexts: [],
+    userReviewTimers: new Map(),
+    copilotTasks: new Set(),
+    lastGemAt: 0,
     usedPhraseIds: new Set(),
     transcript: [],
     userBuffer: "",
@@ -1191,6 +1333,7 @@ async function endCall({ save = true, review = true } = {}) {
   const shouldSave = save && (call.connected || call.recasts.length || call.transcript.length || call.userBuffer || call.coachBuffer);
   if (shouldSave) {
     finalizeTranscript();
+    await flushCopilot(call);
     const audioData = await blobToDataURL(recording);
     const record = {
       id: call.id,
@@ -1211,6 +1354,8 @@ async function endCall({ save = true, review = true } = {}) {
     recordingSaved = result.recordingSaved;
   }
 
+  for (const timer of call.userReviewTimers.keys()) window.clearTimeout(timer);
+  call.userReviewTimers.clear();
   cancelAnimationFrame(state.orbFrame);
   state.orbFrame = null;
   state.liveClient = null;

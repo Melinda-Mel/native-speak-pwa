@@ -213,11 +213,18 @@ body.lightbox-open { overflow: hidden; }
 .session-audio strong { font-size: 12px; }
 .session-audio p { margin-top: 5px; color: var(--muted); font-size: 11px; }
 .recast-review-list { display: grid; gap: 12px; }
-.review-recast { position: relative; padding: 18px 84px 18px 0; border-top: 1px solid var(--line); }
+.review-recast { position: relative; padding: 18px 84px 18px 14px; border-top: 1px solid var(--line); border-left: 3px solid var(--accent); }
+.review-recast.coach-gem-review { border-left-color: var(--sage); }
 .review-recast .you-said { color: var(--muted); font-size: 12px; }
 .review-recast .you-said span { display: block; margin-bottom: 5px; font-size: 11px; font-weight: 650; color: #8b8174; }
 .review-recast h3 { margin-top: 11px; font: 400 20px/1.4 var(--serif); }
+.review-recast.coach-gem-review h3 { color: #3e6b4b; }
 .review-recast .tip { margin-top: 8px; font-size: 12px; color: var(--muted); }
+.card-type-tag { display: inline-block; margin-bottom: 4px; padding: 2px 8px; border-radius: 999px; font: 650 10px/1.6 var(--sans); letter-spacing: .03em; }
+.card-type-tag.is-recast { color: var(--accent-dark); background: #f7e7de; }
+.card-type-tag.is-gem { color: #3e6b4b; background: #e9f2ea; }
+.review-recast .gem-meaning { margin-top: 5px; color: #514c45; font-size: 13px; line-height: 1.65; }
+.review-recast .gem-example { margin-top: 6px; color: var(--muted); font: italic 13px/1.6 var(--serif); }
 .category-tag { display: inline-block; margin-top: 10px; padding: 3px 8px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); font-size: 11px; }
 .favorite-button { width: 42px; height: 42px; display: grid; place-items: center; border: 0; border-radius: 50%; background: transparent; color: var(--muted); }
 .favorite-button.active { color: var(--accent); }
@@ -339,6 +346,14 @@ select { appearance: none; padding: 12px 40px 12px 14px; background-image: linea
 .recast-card .favorite-button.active { color: var(--accent-dark); }
 .recast-listen-button { position: absolute; top: 9px; right: 44px; width: 42px; height: 42px; display: grid; place-items: center; border: 0; border-radius: 50%; background: transparent; color: var(--muted); transition: color .2s, background .2s; }
 .recast-listen-button.playing, .recast-listen-button:hover { color: var(--accent-dark); background: var(--paper-deep); }
+.recast-card.coach-gem-card { border-left-color: var(--sage); animation-name: recast-in, gem-highlight; }
+@keyframes gem-highlight { 0%, 35% { background: #f3f8f3; box-shadow: 0 12px 28px rgba(74, 124, 89, .18); } 100% { background: var(--card); box-shadow: 0 10px 24px rgba(49, 36, 22, .07); } }
+.gem-badge { display: inline-flex; align-items: center; gap: 5px; margin-bottom: 2px; color: #3e6b4b; font: 650 10px/1.4 var(--sans); letter-spacing: .03em; }
+.gem-badge::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: currentColor; box-shadow: 0 0 0 3px rgba(74, 124, 89, .14); }
+.coach-gem-card h3 { margin-top: 4px; color: #3e6b4b; }
+.recast-card .gem-meaning { margin-top: 5px; color: var(--ink); font-size: 13px; line-height: 1.6; }
+.recast-card .gem-example { margin-top: 6px; color: #514c45; font: italic 12px/1.65 var(--serif); }
+.coach-gem-card .favorite-button:hover, .coach-gem-card .favorite-button.active, .coach-gem-card .recast-listen-button:hover, .coach-gem-card .recast-listen-button.playing { color: #3e6b4b; background: #eef4ee; }
 .call-controls { flex: none; min-height: calc(84px + var(--safe-bottom)); padding: 9px 30px calc(10px + var(--safe-bottom)); display: flex; align-items: center; justify-content: space-between; gap: 28px; border-top: 1px solid var(--line); background: var(--paper); }
 .round-control, .end-call-button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; border: 0; background: transparent; color: var(--ink); }
 .round-control { width: 58px; height: 58px; border: 1px solid var(--line); border-radius: 50%; background: #f2ece3; color: var(--ink); transition: background .2s, border-color .2s, color .2s; }

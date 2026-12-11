@@ -1,3 +1,5 @@
+import { cardType } from "./learning-cards.js";
+
 const KEYS = {
   apiKey: "cadence_gemini_api_key",
   zhipuApiKey: "cadence_zhipu_api_key",
@@ -7,6 +9,21 @@ const KEYS = {
   favorites: "cadence_favorites",
   phraseImages: "cadence_phrase_images_v1",
 };
+
+// Older records stored plain recasts without a type; normalizing on read keeps
+// them rendering as "地道改写" while new coach gems keep their own type.
+export function normalizeLearningCard(card) {
+  if (!card || typeof card !== "object") return card;
+  return { ...card, type: cardType(card) };
+}
+
+function normalizeSession(session) {
+  if (!session || typeof session !== "object") return session;
+  return {
+    ...session,
+    recasts: Array.isArray(session.recasts) ? session.recasts.map(normalizeLearningCard) : [],
+  };
+}
 
 export const PHRASE_IMAGE_CACHE_LIMIT = 60;
 const PHRASE_IMAGE_CACHE_VERSION = 1;
@@ -169,16 +186,17 @@ export function saveDailyTopic(topic) {
 
 export function getSessions() {
   const sessions = read(KEYS.sessions, []);
-  return Array.isArray(sessions) ? sessions : [];
+  return Array.isArray(sessions) ? sessions.map(normalizeSession) : [];
 }
 
 export function saveSession(session) {
-  const sessions = getSessions().filter((item) => item.id !== session.id);
-  sessions.unshift(session);
+  const normalized = normalizeSession(session);
+  const sessions = getSessions().filter((item) => item.id !== normalized.id);
+  sessions.unshift(normalized);
   const trimmed = sessions.slice(0, 30);
   if (write(KEYS.sessions, trimmed)) return { saved: true, recordingSaved: true };
 
-  const withoutAudio = { ...session, audioData: null, audioMime: null, recordingLost: true };
+  const withoutAudio = { ...normalized, audioData: null, audioMime: null, recordingLost: true };
   const retry = [withoutAudio, ...trimmed.slice(1)];
   return {
     saved: write(KEYS.sessions, retry),
@@ -194,7 +212,7 @@ export function deleteSession(id) {
 
 export function getFavorites() {
   const favorites = read(KEYS.favorites, []);
-  return Array.isArray(favorites) ? favorites : [];
+  return Array.isArray(favorites) ? favorites.map(normalizeLearningCard) : [];
 }
 
 export function toggleFavorite(recast, sessionId, topicTitle) {
@@ -205,7 +223,7 @@ export function toggleFavorite(recast, sessionId, topicTitle) {
     write(KEYS.favorites, favorites);
     return false;
   }
-  favorites.unshift({ ...recast, sessionId, topicTitle, favoritedAt: new Date().toISOString() });
+  favorites.unshift({ ...normalizeLearningCard(recast), sessionId, topicTitle, favoritedAt: new Date().toISOString() });
   write(KEYS.favorites, favorites.slice(0, 100));
   return true;
 }

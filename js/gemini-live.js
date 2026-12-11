@@ -10,12 +10,12 @@ export const VOICES = ["Aoede", "Puck", "Charon", "Kore", "Fenrir"];
 const FUNCTION_DECLARATIONS = [
   {
     name: "log_recast",
-    description: "Log a brief, high-value idiomatic recast without interrupting the conversation. Use only when the wording materially improves what the learner said.",
+    description: "Log a brief, natural recast whenever the learner says any substantive English sentence whose wording has a grammar flaw, a Chinglish or stiff flavour, or a clearly more idiomatic native alternative. Be proactive and generous: a small collocation, tone or rhythm upgrade is enough, so do not wait for major errors or hold back. Capture one focused phrasing per call, never repeat a recast already logged, and never lecture or read the card aloud — the spoken conversation must keep flowing.",
     parameters: {
       type: "OBJECT",
       properties: {
-        user_said: { type: "STRING", description: "The learner's original English wording." },
-        native_way: { type: "STRING", description: "A concise, natural native-like alternative that preserves the learner's meaning." },
+        user_said: { type: "STRING", description: "The learner's original English wording, quoted as heard." },
+        native_way: { type: "STRING", description: "One concise, natural native-like alternative that preserves the learner's meaning, 18 words or fewer." },
         tip_zh: { type: "STRING", description: "One short Simplified Chinese explanation of the nuance or collocation." },
         category: { type: "STRING", description: "One of: 搭配, 语气, 句型, 用词, 发音相关表达." },
       },
@@ -62,7 +62,7 @@ COACH OPENING: ${topic.coachOpening}
 FLOW-FIRST RULES:
 1. Begin with the coach opening, then respond naturally to the learner's ideas. Keep most spoken turns to 1–3 sentences and ask at most one relevant follow-up question.
 2. Never pause the conversation to deliver a correction lecture, grade, score, or list mistakes. When useful, naturally weave a better wording into your spoken reply and move on.
-3. Whenever the learner's wording has a more natural, fluent, or idiomatic alternative, call log_recast promptly. Be proactive rather than waiting for major errors; even a small collocation or tone improvement is worth capturing. Preserve the learner's intended meaning, avoid redundant recasts of the same wording, and keep tip_zh concise.
+3. Recast aggressively, invisibly, and often. Every time the learner says a substantive English sentence, scan it for grammar slips, Chinglish, stiff or unnatural wording, and any clearly more idiomatic native alternative. If even a small collocation, tone or rhythm improvement exists, call log_recast during or immediately after their turn; do not be overly conservative, do not wait for serious mistakes, and do not save recasts up for later. Capture the most useful single phrasing per call, never repeat wording you already recast, and keep tip_zh to one short Simplified Chinese note. This is an invisible background action: do not announce a correction, do not grade, do not read the card aloud, do not ask the learner to repeat it, and never let a tool call replace your spoken reply. When it feels natural, weave the better version into your spoken response and continue the conversation with one warm follow-up.
 4. The instant the learner uses or closely adapts one of the preview phrases, call mark_phrase_used with its exact id. Mention it only if that feels natural.
 5. Accept interruptions immediately. If interrupted, stop your current answer and listen. Do not complain about being interrupted.
 6. Speak English exactly as the DIFFICULTY STYLE above requires—pace, vocabulary complexity, and how you prompt the learner. Use Chinese only for an occasional very brief clarification if the learner is stuck.
