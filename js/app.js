@@ -36,6 +36,7 @@ import {
   isDuplicateCard,
   normalizeCardText,
   renderLearningCard,
+  shouldStickToBottom,
   textsAreSimilar,
 } from "./learning-cards.js";
 
@@ -830,7 +831,9 @@ function resetCallUI() {
   const call = state.call;
   $("#call-status").textContent = "正在连接";
   $("#call-timer").textContent = "00:00";
+  $("#call-topic").textContent = state.topic?.topicTitle || "今日话题";
   $("#orb-caption").textContent = "正在接通你的教练…";
+  hideNewContentCue();
   $("#recast-list").innerHTML = '<p class="recast-empty">对话与地道改写会在这里出现。<br>现在，只管说你想说的。</p>';
   $("#call-view").classList.remove("connected");
   $("#call-view").dataset.speechState = "idle";
@@ -866,12 +869,41 @@ function setCallStatus(status, caption) {
   if (caption) $("#orb-caption").textContent = caption;
 }
 
-function scrollLiveFeed(smooth = false) {
+function feedIsNearBottom(feed = $("#recast-list")) {
+  if (!feed) return true;
+  return shouldStickToBottom({
+    scrollTop: feed.scrollTop,
+    scrollHeight: feed.scrollHeight,
+    clientHeight: feed.clientHeight,
+  });
+}
+
+function showNewContentCue() {
+  const cue = $("#new-content-cue");
+  if (cue) cue.hidden = false;
+}
+
+function hideNewContentCue() {
+  const cue = $("#new-content-cue");
+  if (cue) cue.hidden = true;
+}
+
+// New bubbles and cards only pull the feed down while the reader is already
+// near the bottom. When they have scrolled up to study a card, nothing moves
+// and the "↓ 有新内容" pill offers a way back.
+function scrollLiveFeed(smooth = false, { announce = false, force = false } = {}) {
   const call = state.call;
   if (!call) return;
+  const feed = $("#recast-list");
+  if (!force && call.feedAway) {
+    if (announce) showNewContentCue();
+    return;
+  }
+  hideNewContentCue();
   if (call.scrollFrame) cancelAnimationFrame(call.scrollFrame);
   call.scrollFrame = requestAnimationFrame(() => {
-    const feed = $("#recast-list");
+    call.scrollFrame = null;
+    if (!force && call.feedAway) return;
     const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     feed.scrollTo({ top: feed.scrollHeight, behavior: smooth && !reduceMotion ? "smooth" : "auto" });
   });
@@ -893,7 +925,7 @@ function showListeningBubble() {
   message.innerHTML = '<span class="feed-role">你</span><p class="feed-bubble">正在听你说…</p>';
   $("#recast-list").append(message);
   call.listeningBubble = message;
-  scrollLiveFeed(true);
+  scrollLiveFeed(true, { announce: true });
 }
 
 function normalizeTranscriptWhitespace(value) {
@@ -937,6 +969,7 @@ function appendTranscript(role, text) {
   }
   if (role === "user") matchPreviewPhrases(call.userBuffer);
   let message = call.activeMessages[role];
+  let createdMessage = false;
   if (!message) {
     $("#recast-list .recast-empty")?.remove();
     message = document.createElement("article");
@@ -944,10 +977,11 @@ function appendTranscript(role, text) {
     message.innerHTML = `<span class="feed-role">${role === "user" ? "你" : "Cadence"}</span><p class="feed-bubble"></p>`;
     $("#recast-list").append(message);
     call.activeMessages[role] = message;
+    createdMessage = true;
   }
   message.classList.add("streaming");
   message.querySelector(".feed-bubble").textContent = call[bufferKey];
-  scrollLiveFeed();
+  scrollLiveFeed(false, { announce: createdMessage });
 }
 
 function finalizeTranscript() {
@@ -1087,7 +1121,7 @@ function handleToolCall(call) {
     active.recasts.push(recast);
     $("#recast-list .recast-empty")?.remove();
     $("#recast-list").insertAdjacentHTML("beforeend", recastTemplate(recast, active.id, state.topic.topicTitle, true));
-    scrollLiveFeed(true);
+    scrollLiveFeed(true, { announce: true });
   }
   if (call.name === "mark_phrase_used") {
     const phrase = resolveToolPhrase(args);
@@ -1112,7 +1146,7 @@ function appendLearningCard(call, card) {
   call.recasts.push(card);
   $("#recast-list .recast-empty")?.remove();
   $("#recast-list").insertAdjacentHTML("beforeend", recastTemplate(card, call.id, state.topic.topicTitle, true));
-  scrollLiveFeed(true);
+  scrollLiveFeed(true, { announce: true });
 }
 
 function trackCopilotTask(call, task) {
@@ -1242,6 +1276,7 @@ async function startCall() {
     lastInputAt: 0,
     orbMode: "idle",
     scrollFrame: null,
+    feedAway: false,
     phraseHintTimer: null,
     timer: null,
     connected: false,
@@ -1405,7 +1440,7 @@ function startOrb() {
   let lastReducedFrame = 0;
   const resize = () => {
     const ratio = Math.min(window.devicePixelRatio || 1, 2);
-    const size = Math.max(150, Math.round(canvas.getBoundingClientRect().width));
+    const size = Math.max(96, Math.round(canvas.getBoundingClientRect().width));
     canvas.width = Math.round(size * ratio);
     canvas.height = Math.round(size * ratio);
   };
@@ -1445,7 +1480,7 @@ function startOrb() {
     const palette = palettes[mode];
     const width = canvas.width;
     const center = width / 2;
-    const base = width * 0.265;
+    const base = width * 0.3;
     const pulseSpeed = mode === "user" ? 0.0024 : mode === "coach" ? 0.0018 : 0.0012;
     const pulse = reducedMotion ? 0 : Math.sin(time * pulseSpeed) * width * (mode === "idle" ? 0.004 : 0.006);
     context.clearRect(0, 0, width, width);
@@ -1701,6 +1736,16 @@ function bindEvents() {
     button.setAttribute("aria-expanded", String(!expanded));
     $("#call-phrase-list").hidden = expanded;
   });
+  $("#new-content-cue").addEventListener("click", () => {
+    if (state.call) state.call.feedAway = false;
+    scrollLiveFeed(true, { force: true });
+  });
+  $("#recast-list").addEventListener("scroll", () => {
+    const feed = $("#recast-list");
+    const nearBottom = feedIsNearBottom(feed);
+    if (state.call) state.call.feedAway = !nearBottom;
+    if (nearBottom) hideNewContentCue();
+  }, { passive: true });
 
   $("#settings-form").addEventListener("submit", (event) => {
     event.preventDefault();

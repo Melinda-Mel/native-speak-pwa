@@ -6,6 +6,7 @@ import {
   countLearningCards,
   isDuplicateCard,
   renderLearningCard,
+  shouldStickToBottom,
   textsAreSimilar,
 } from "../js/learning-cards.js";
 import {
@@ -106,6 +107,15 @@ test("copilot JSON normalization rejects incomplete results", () => {
     example_from_coach: "Let me break the ice.",
     category: "习语",
   }).hasGem, true);
+});
+
+test("live feed sticks to the bottom only within the 60px threshold", () => {
+  const base = { scrollHeight: 1200, clientHeight: 500, scrollTop: 600 };
+  assert.equal(shouldStickToBottom({ ...base, scrollTop: 700 }), true);
+  assert.equal(shouldStickToBottom({ ...base, scrollTop: 640 }), true);
+  assert.equal(shouldStickToBottom({ ...base, scrollTop: 639 }), false);
+  assert.equal(shouldStickToBottom({ scrollHeight: 0, clientHeight: 0, scrollTop: 0 }), true);
+  assert.equal(shouldStickToBottom(undefined), true);
 });
 
 test("live recast card and coach gem card render with distinct markup", () => {

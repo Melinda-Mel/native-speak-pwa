@@ -1,4 +1,4 @@
-const CACHE_NAME = "cadence-static-v14";
+const CACHE_NAME = "cadence-static-v15";
 const ASSETS = [
   "./",
   "./index.html",

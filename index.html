@@ -211,7 +211,20 @@
 
   <section id="call-view" class="call-view" aria-label="Cadence 实时通话" aria-modal="true" role="dialog" hidden>
     <header class="call-header">
-      <div class="call-heading"><span class="live-dot" aria-hidden="true"></span><span id="call-status">正在连接</span><time id="call-timer">00:00</time></div>
+      <div class="call-statusbar">
+        <div class="orb-stage">
+          <canvas id="voice-orb" width="120" height="120" aria-label="随声音呼吸的暖光球体"></canvas>
+        </div>
+        <div class="call-meta">
+          <div class="call-heading">
+            <span class="live-dot" aria-hidden="true"></span>
+            <span id="call-status">正在连接</span>
+            <time id="call-timer">00:00</time>
+            <span id="call-topic" class="call-topic">今日话题</span>
+          </div>
+          <p id="orb-caption" class="call-caption">正在接通你的教练…</p>
+        </div>
+      </div>
       <button id="end-call-top" class="call-close" type="button" aria-label="结束通话"><svg class="icon"><use href="#i-close"/></svg></button>
     </header>
     <div class="phrase-dock">
@@ -222,13 +235,10 @@
       <span id="phrase-hit-hint" class="phrase-hit-hint" role="status" hidden>用上地道表达 +1</span>
     </div>
     <div class="call-main">
-      <div class="orb-stage">
-        <canvas id="voice-orb" width="560" height="560" aria-label="随声音呼吸的暖光球体"></canvas>
-        <p id="orb-caption">正在接通你的教练…</p>
-      </div>
       <section class="recast-stream live-feed-stream" aria-labelledby="recast-heading">
         <div class="recast-heading-row"><h2 id="recast-heading">实时互动</h2><span>对话与地道改写会留在这里</span></div>
         <div id="recast-list" class="recast-list live-feed" aria-live="polite" aria-atomic="false"></div>
+        <button id="new-content-cue" class="new-content-cue" type="button" aria-label="跳到最新内容" hidden>↓ 有新内容</button>
       </section>
     </div>
     <div class="call-controls">

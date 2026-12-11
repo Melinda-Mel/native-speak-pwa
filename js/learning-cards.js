@@ -4,6 +4,17 @@
 export const CARD_TYPE_RECAST = "recast";
 export const CARD_TYPE_COACH_GEM = "coach_gem";
 
+// The live feed only follows new content while the reader is within this many
+// pixels of the bottom; further up, scrolling belongs to the reader.
+export const FEED_BOTTOM_THRESHOLD_PX = 60;
+
+export function shouldStickToBottom(metrics, threshold = FEED_BOTTOM_THRESHOLD_PX) {
+  const scrollHeight = Number(metrics?.scrollHeight) || 0;
+  const scrollTop = Math.max(0, Number(metrics?.scrollTop) || 0);
+  const clientHeight = Number(metrics?.clientHeight) || 0;
+  return scrollHeight - scrollTop - clientHeight <= threshold;
+}
+
 export function cardType(card) {
   return card?.type === CARD_TYPE_COACH_GEM ? CARD_TYPE_COACH_GEM : CARD_TYPE_RECAST;
 }
@@ -90,27 +101,42 @@ export function renderLearningCard(card, {
   const safeTopicTitle = escapeHTML(topicTitle);
   const category = escapeHTML(card?.category || (gem ? "教练金句" : "地道表达"));
   const actionLabel = gem ? "这句金句" : "这条改写";
-  const typeTag = live
-    ? ""
-    : `<span class="card-type-tag ${gem ? "is-gem" : "is-recast"}">${gem ? "教练金句" : "地道改写"}</span>`;
-  const badge = live && gem ? '<span class="gem-badge">教练刚用了</span>' : "";
-  const body = gem
-    ? `${badge}
+  const typeLabel = gem ? (live ? "教练刚用了" : "教练金句") : "地道改写";
+  const typeTag = `<span class="card-type-tag ${gem ? "is-gem" : "is-recast"}">${typeLabel}</span>`;
+  const listenButton = `<button class="recast-listen-button" type="button" data-listen-recast="${id}" aria-label="朗读${actionLabel}">${icon("volume")}</button>`;
+  const favoriteButton = `<button class="favorite-button${favorite ? " active" : ""}" type="button" data-favorite="${id}" data-session-id="${safeSessionId}" data-topic-title="${safeTopicTitle}" aria-label="${favorite ? "取消收藏" : "收藏"}${actionLabel}" aria-pressed="${favorite}">${icon("star")}</button>`;
+  const actions = `${listenButton}${favoriteButton}`;
+
+  let body;
+  if (gem) {
+    body = `
       <h3 class="coach-gem-expression">${safeTitle}</h3>
       <p class="gem-meaning">${escapeHTML(card?.meaning_zh || "")}</p>
       ${card?.example_from_coach ? `<p class="gem-example">“${escapeHTML(card.example_from_coach)}”</p>` : ""}
       <p class="tip">${escapeHTML(card?.tip_zh || "")}</p>
-      <span class="category-tag">${category}</span>`
-    : `<p class="you-said">${live ? "<strong>You said</strong>" : "<span>You said</span>"}${escapeHTML(card?.user_said || "")}</p>
-      <h3>${safeTitle}</h3>
-      <p class="tip">${escapeHTML(card?.tip_zh || "")}</p>
-      <span class="category-tag">${category}</span>`;
+      ${live ? "" : `<span class="category-tag">${category}</span>`}`;
+  } else {
+    body = live
+      ? `<p class="you-said"><strong>You said</strong><span class="you-said-text">${escapeHTML(card?.user_said || "")}</span></p>
+        <h3 class="recast-native"><span class="recast-arrow" aria-hidden="true">→</span><span>${safeTitle}</span></h3>
+        <p class="tip">${escapeHTML(card?.tip_zh || "")}</p>`
+      : `<p class="you-said"><span>You said</span>${escapeHTML(card?.user_said || "")}</p>
+        <h3>${safeTitle}</h3>
+        <p class="tip">${escapeHTML(card?.tip_zh || "")}</p>
+        <span class="category-tag">${category}</span>`;
+  }
+
+  const topLine = live
+    ? `<div class="card-topline">
+        <div class="card-topline-left">${typeTag}<span class="card-category">${category}</span></div>
+        <div class="card-actions">${actions}</div>
+      </div>`
+    : "";
 
   return `
     <article class="${live ? "recast-card" : "review-recast"}${gem ? (live ? " coach-gem-card" : " coach-gem-review") : ""}" data-recast-id="${id}" data-card-type="${type}">
-      ${typeTag}${body}
-      <button class="recast-listen-button" type="button" data-listen-recast="${id}" aria-label="朗读${actionLabel}">${icon("volume")}</button>
-      <button class="favorite-button${favorite ? " active" : ""}" type="button" data-favorite="${id}" data-session-id="${safeSessionId}" data-topic-title="${safeTopicTitle}" aria-label="${favorite ? "取消收藏" : "收藏"}${actionLabel}" aria-pressed="${favorite}">${icon("star")}</button>
+      ${live ? topLine : `${typeTag}${body}${actions}`}
+      ${live ? body : ""}
     </article>
   `;
 }
