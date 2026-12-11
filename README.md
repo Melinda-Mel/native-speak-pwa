@@ -1,15 +1,19 @@
 <div align="center">
 
+🌐 **简体中文** · [English](./README.en.md)
+
 # Cadence
 
 ### 说得更地道，也更像你自己
 **An AI English speaking coach that talks *with* you, not *at* you.**
 
+**原生语音 · Live Voice** &nbsp;·&nbsp; **隐形纠错 · Invisible Recasts** &nbsp;·&nbsp; **电影句库 · Cinematic Cards** &nbsp;·&nbsp; **四步精听 · 4-Step Dictation**
+
 [![PWA](https://img.shields.io/badge/PWA-installable-4A7C59?style=flat-square&logo=pwa&logoColor=white)](https://melinda-mel.github.io/native-speak-pwa/)
 [![Zero Backend](https://img.shields.io/badge/backend-zero-D96B43?style=flat-square)](#privacy)
 [![Gemini Live](https://img.shields.io/badge/Gemini-Live%20Voice-4285F4?style=flat-square&logo=google&logoColor=white)](#features)
 [![42 Real Passages](https://img.shields.io/badge/42-Real%20Passages-9B3B48?style=flat-square)](#features)
-[![MIT](https://img.shields.io/badge/license-MIT-6E6A63?style=flat-square)](LICENSE)
+[![MIT](https://img.shields.io/badge/license-MIT-6E6A63?style=flat-square)](./LICENSE)
 
 **不背标准答案，不和机器人尬聊。**<br>
 用 Gemini Live 原生语音陪你真实对话，在后台悄悄把「中式英语」换成母语者会说的话；聊完自动沉淀成你的复盘本。<br>
@@ -31,12 +35,12 @@
 
 | 首页 · 今日教练与电影感句库 | 实时通话 · 双语对话与改写卡 |
 |:---:|:---:|
-| <img src="docs/screenshots/home-preview.png" width="720" alt="Cadence 首页：Cadence / Hermione / Elon 三位 3D 教练切换、B1/B2/C1 难度、电影感预习句库与固定开始通话按钮"> | <img src="docs/screenshots/live-call.png" width="240" alt="Cadence 实时通话页：76px 呼吸光环头像、浅色 3D 场景毛玻璃背景、双语对话流、赤陶橙地道改写卡与鼠尾草绿教练金句卡"> |
+| <img src="./docs/screenshots/home-preview.png" width="720" alt="Cadence 首页：Cadence / Hermione / Elon 三位 3D 教练切换、B1/B2/C1 难度、电影感预习句库与固定开始通话按钮"> | <img src="./docs/screenshots/live-call.png" width="240" alt="Cadence 实时通话页：76px 呼吸光环头像、浅色 3D 场景毛玻璃背景、双语对话流、赤陶橙地道改写卡与鼠尾草绿教练金句卡"> |
 | *Cadence / Hermione / Elon 随时换口吻，B1–C1 与场景随心切，预习句自带电影空镜剧照。* | *原生语音通话中进行高密度纠错：橙色「地道改写」+ 绿色「教练刚用了」，不打断表达。* |
 
 | 精听训练馆 · 42 篇真实原文与逐词红绿诊断 |
 |:---:|
-| <a href="docs/screenshots/dictation-score.png"><img src="docs/screenshots/dictation-score.png" width="760" alt="Cadence 精听训练馆：42 篇真实英文原文库筛选、第 2 轮十篇挑战、Wikipedia 真实出处、逐词红绿 Diff 听写诊断"></a> |
+| <a href="./docs/screenshots/dictation-score.png"><img src="./docs/screenshots/dictation-score.png" width="760" alt="Cadence 精听训练馆：42 篇真实英文原文库筛选、第 2 轮十篇挑战、Wikipedia 真实出处、逐词红绿 Diff 听写诊断"></a> |
 | *42 篇真实出处长文随选随练；多轮十篇挑战、流式秒出声盲听、逐词红绿 Diff 与 AI 四维口音打分一次到位。* |
 
 ---
@@ -234,7 +238,7 @@ Ideas, bug reports and pull requests are welcome.
 
 ## 📄 License
 
-[MIT](LICENSE) © Cadence contributors
+[MIT](./LICENSE) © Cadence contributors
 
 <div align="center">
 <sub>Gemini and Google AI Studio are trademarks of Google LLC. Zhipu / CogView are trademarks of Zhipu AI. Cadence is an independent project and is not affiliated with either company.</sub>
