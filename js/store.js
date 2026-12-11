@@ -14,6 +14,7 @@ const KEYS = {
   geminiVerified: "cadence_gemini_verified_v1",
   zhipuVerified: "cadence_zhipu_verified_v1",
   dictationProgress: "cadence_dictation_progress_v1",
+  dictationDrafts: "cadence_dictation_drafts_v1",
 };
 
 const VERIFICATION_KEYS = {
@@ -298,6 +299,186 @@ export function saveDictationProgress(progress) {
 export function clearDictationProgress() {
   try {
     localStorage.removeItem(KEYS.dictationProgress);
+    localStorage.removeItem(KEYS.dictationDrafts);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const DICTATION_DRAFT_VERSION = 1;
+const DICTATION_DRAFT_LIMIT = 40;
+
+function normalizeDraftSentence(sentence) {
+  if (!sentence || typeof sentence !== "object") return null;
+  const text = String(sentence.text || "").trim();
+  if (!text) return null;
+  return {
+    text,
+    chunks: Array.isArray(sentence.chunks) ? sentence.chunks.map((chunk) => String(chunk || "").trim()).filter(Boolean).slice(0, 30) : [],
+    zh: String(sentence.zh || "").trim().slice(0, 1200),
+    listeningTrap: String(sentence.listeningTrap || "").trim().slice(0, 600),
+    keyExpr: sentence.keyExpr && typeof sentence.keyExpr === "object"
+      ? { phrase: String(sentence.keyExpr.phrase || "").trim().slice(0, 160), zh: String(sentence.keyExpr.zh || "").trim().slice(0, 240) }
+      : { phrase: "", zh: "" },
+  };
+}
+
+function normalizeDraftArticle(article) {
+  if (!article || typeof article !== "object") return null;
+  const sentences = (Array.isArray(article.sentences) ? article.sentences : []).map(normalizeDraftSentence).filter(Boolean).slice(0, 15);
+  if (!sentences.length) return null;
+  const fullSentences = (Array.isArray(article.fullSentences) ? article.fullSentences : sentences).map(normalizeDraftSentence).filter(Boolean).slice(0, 15);
+  return {
+    id: String(article.id || "").trim().slice(0, 180),
+    title: String(article.title || "").trim().slice(0, 140),
+    topic: String(article.topic || "").trim().slice(0, 24),
+    topicLabel: String(article.topicLabel || "").trim().slice(0, 32),
+    difficulty: ["B1", "B2", "C1"].includes(article.difficulty) ? article.difficulty : "B2",
+    source: String(article.source || "offline").trim().slice(0, 16),
+    sourceKind: String(article.sourceKind || "curated").trim().slice(0, 16),
+    sourceLabel: String(article.sourceLabel || "来源：真实公开原文").trim().slice(0, 300),
+    sourceUrl: String(article.sourceUrl || "").trim().slice(0, 500),
+    speaker: String(article.speaker || "").trim().slice(0, 120),
+    year: Number(article.year) || null,
+    lengthMode: article.lengthMode === "short" ? "short" : "long",
+    estMinutes: Number(article.estMinutes) || 0,
+    sentences,
+    fullSentences,
+    fullSentenceCount: Math.max(sentences.length, Math.min(15, Math.round(Number(article.fullSentenceCount) || fullSentences.length))),
+  };
+}
+
+function normalizeDraftResult(result) {
+  if (!result || typeof result !== "object") return null;
+  const tokens = (Array.isArray(result.tokens) ? result.tokens : []).slice(0, 400).map((token) => {
+    const status = ["correct", "wrong", "missed"].includes(token?.status) ? token.status : "missed";
+    const row = {
+      word: String(token?.word || "").slice(0, 48),
+      normalized: String(token?.normalized || "").slice(0, 48),
+      status,
+    };
+    if (status === "wrong" && token?.actual) row.actual = String(token.actual).slice(0, 48);
+    return row;
+  }).filter((token) => token.word);
+  const extras = (Array.isArray(result.extras) ? result.extras : []).slice(0, 200).map((item) => ({
+    word: String(item?.word || "").slice(0, 48),
+    normalized: String(item?.normalized || "").slice(0, 48),
+  })).filter((item) => item.word);
+  return {
+    tokens,
+    extras,
+    accuracy: Math.max(0, Math.min(100, Math.round(Number(result.accuracy) || 0))),
+    expectedCount: Math.max(0, Math.min(400, Math.round(Number(result.expectedCount) || 0))),
+    actualCount: Math.max(0, Math.min(400, Math.round(Number(result.actualCount) || 0))),
+    correctCount: Math.max(0, Math.min(400, Math.round(Number(result.correctCount) || 0))),
+    missedCount: Math.max(0, Math.min(400, Math.round(Number(result.missedCount) || 0))),
+    wrongCount: Math.max(0, Math.min(400, Math.round(Number(result.wrongCount) || 0))),
+  };
+}
+
+function normalizeDraftAnswers(answers, sentenceCount) {
+  const output = {};
+  if (!answers || typeof answers !== "object") return output;
+  for (const [key, value] of Object.entries(answers)) {
+    const index = Number(key);
+    if (!Number.isInteger(index) || index < 0 || index >= sentenceCount) continue;
+    const text = String(value || "").trim().slice(0, 1200);
+    if (text) output[index] = text;
+  }
+  return output;
+}
+
+function normalizeDraftResults(results, sentenceCount) {
+  const output = {};
+  if (!results || typeof results !== "object") return output;
+  for (const [key, value] of Object.entries(results)) {
+    const index = Number(key);
+    if (!Number.isInteger(index) || index < 0 || index >= sentenceCount) continue;
+    const normalized = normalizeDraftResult(value);
+    if (normalized) output[index] = normalized;
+  }
+  return output;
+}
+
+function normalizeDictationDraft(articleId, draft) {
+  const raw = draft && typeof draft === "object" ? draft : {};
+  const article = normalizeDraftArticle(raw.article);
+  const id = String(articleId || raw.articleId || article?.id || "").trim().slice(0, 180);
+  if (!id || !article) return null;
+  const sentenceCount = article.sentences.length;
+  const index = Math.max(0, Math.min(sentenceCount - 1, Math.round(Number(raw.index) || 0)));
+  const step = Number(raw.step) === 3 ? 3 : 2;
+  const updatedAt = Number.isNaN(new Date(raw.updatedAt).getTime())
+    ? new Date().toISOString()
+    : new Date(raw.updatedAt).toISOString();
+  return {
+    articleId: id,
+    article,
+    index,
+    step,
+    answers: normalizeDraftAnswers(raw.answers, sentenceCount),
+    results: normalizeDraftResults(raw.results, sentenceCount),
+    updatedAt,
+  };
+}
+
+function readDictationDrafts() {
+  const saved = read(KEYS.dictationDrafts, null);
+  if (!saved || typeof saved !== "object" || Array.isArray(saved) || saved.version !== DICTATION_DRAFT_VERSION) return {};
+  if (!saved.drafts || typeof saved.drafts !== "object" || Array.isArray(saved.drafts)) return {};
+  return saved.drafts;
+}
+
+export function getDictationDrafts() {
+  const drafts = readDictationDrafts();
+  const output = {};
+  for (const [id, draft] of Object.entries(drafts)) {
+    const normalized = normalizeDictationDraft(id, draft);
+    if (normalized) output[id] = normalized;
+  }
+  return output;
+}
+
+export function getDictationDraft(articleId) {
+  const id = String(articleId || "").trim();
+  if (!id) return null;
+  return getDictationDrafts()[id] || null;
+}
+
+export function getLatestDictationDraft() {
+  const drafts = Object.values(getDictationDrafts());
+  if (!drafts.length) return null;
+  return drafts.sort((left, right) => new Date(right.updatedAt) - new Date(left.updatedAt))[0];
+}
+
+export function saveDictationDraft(draft) {
+  const normalized = normalizeDictationDraft(draft?.articleId, draft);
+  if (!normalized) return false;
+  const drafts = readDictationDrafts();
+  drafts[normalized.articleId] = normalized;
+  const trimmed = Object.fromEntries(
+    Object.entries(drafts)
+      .map(([id, item]) => [id, normalizeDictationDraft(id, item)])
+      .filter(([, item]) => item)
+      .sort(([, left], [, right]) => new Date(right.updatedAt) - new Date(left.updatedAt))
+      .slice(0, DICTATION_DRAFT_LIMIT),
+  );
+  return write(KEYS.dictationDrafts, { version: DICTATION_DRAFT_VERSION, drafts: trimmed });
+}
+
+export function clearDictationDraft(articleId) {
+  const id = String(articleId || "").trim();
+  if (!id) return false;
+  const drafts = readDictationDrafts();
+  if (!(id in drafts)) return true;
+  delete drafts[id];
+  return write(KEYS.dictationDrafts, { version: DICTATION_DRAFT_VERSION, drafts });
+}
+
+export function clearDictationDrafts() {
+  try {
+    localStorage.removeItem(KEYS.dictationDrafts);
     return true;
   } catch {
     return false;
@@ -365,6 +546,7 @@ export function clearLearningData() {
     localStorage.removeItem(KEYS.sessions);
     localStorage.removeItem(KEYS.favorites);
     localStorage.removeItem(KEYS.dictationProgress);
+    localStorage.removeItem(KEYS.dictationDrafts);
     return true;
   } catch {
     return false;

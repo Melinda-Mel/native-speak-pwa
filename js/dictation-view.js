@@ -2,29 +2,42 @@ import { base64ToFloat32 } from "./audio-engine.js";
 import { GeminiLiveClient } from "./gemini-live.js";
 import {
   addCompletionToProgress,
+  annotateRealArticle,
   buildDictationPassageText,
+  challengeProgress,
+  CORPUS_LIBRARY_SIZE,
+  corpusEntriesFor,
+  corpusEntryMeta,
+  createCorpusArticle,
   createCustomArticle,
   DICTATION_DIFFICULTIES,
   DICTATION_TOPICS,
   dictationFavoriteCard,
   dictationPassageCacheKey,
   enrichCustomArticle,
+  joinPassageSegments,
   joinAudioSamplesWithGaps,
   loadRealArticle,
-  progressCount,
+  passageSegments,
   SCORE_DIMENSION_LABELS,
   scoreDelta,
   scoreShadowingRecording,
+  SHORT_WARMUP_SENTENCES,
+  sliceArticleLength,
   TEN_ARTICLE_GOAL,
   tokenizeWords,
   topicLabel,
   wordDiff,
 } from "./dictation-service.js";
 import {
+  clearDictationDraft,
   getApiKey,
+  getDictationDraft,
   getDictationProgress,
+  getLatestDictationDraft,
   getPreferences,
   isFavorite,
+  saveDictationDraft,
   saveDictationProgress,
   toggleFavorite,
 } from "./store.js";
@@ -235,36 +248,70 @@ function createDictationAudio({ getStatus }) {
     });
   }
 
+  async function synthesizeSegment(segment, token) {
+    try {
+      const samples = await synthesize(segment.text, { continuous: true, timeout: 55000 });
+      if (samples?.length) return samples;
+    } catch {
+      // Fall through to per-sentence synthesis for this segment only.
+    }
+    if (token !== runToken) return null;
+    const chunks = [];
+    for (const sentence of segment.sentences) {
+      if (token !== runToken) return null;
+      const samples = await synthesize(sentence, { timeout: 25000 });
+      if (!samples?.length) throw new Error("预合成片段为空");
+      chunks.push(samples);
+    }
+    return joinAudioSamplesWithGaps(chunks, { sampleRate: 24000, gapSeconds: 0.22 });
+  }
+
   async function buildPassageBuffer(article, text, prefs, token) {
     const key = passageKeyFor(article, prefs);
     const cached = passageCache.get(key);
     if (cached) return cached;
     const audioContext = await ensureContext();
     if (!audioContext) throw new Error("浏览器不支持连续音频播放");
-    getStatus?.("正在一次性合成整篇原声…");
-    try {
-      const samples = await synthesize(text, { continuous: true, timeout: 75000 });
-      if (token !== runToken) return null;
-      if (!samples?.length) throw new Error("整篇原声为空");
-      const buffer = makeBuffer(samples, audioContext);
-      cacheBuffer(key, buffer);
-      return buffer;
-    } catch {
-      if (token !== runToken) return null;
-      getStatus?.("整篇一次合成未完成，正在预合成并拼接原声…");
-      const chunks = [];
-      for (const sentence of article.sentences) {
+    const segments = passageSegments(article.sentences);
+    let merged;
+    if (segments.length <= 1) {
+      getStatus?.("正在一次性合成整篇原声…");
+      try {
+        const samples = await synthesize(text, { continuous: true, timeout: 75000 });
         if (token !== runToken) return null;
-        const samples = await synthesize(sentence.text, { timeout: 25000 });
-        if (!samples?.length) throw new Error("预合成片段为空");
+        if (!samples?.length) throw new Error("整篇原声为空");
+        merged = samples;
+      } catch {
+        if (token !== runToken) return null;
+        getStatus?.("整篇一次合成未完成，正在逐句预合成并拼接原声…");
+        const chunks = [];
+        for (const sentence of article.sentences) {
+          if (token !== runToken) return null;
+          const samples = await synthesize(sentence.text, { timeout: 25000 });
+          if (!samples?.length) throw new Error("预合成片段为空");
+          chunks.push(samples);
+        }
+        merged = joinAudioSamplesWithGaps(chunks, { sampleRate: 24000, gapSeconds: 0.25 });
+      }
+    } else {
+      // 10-15 sentence passages are rendered in 2-3 five-sentence runs that
+      // are pre-synthesised in memory and glued with one 0.35s breath, so the
+      // single playback buffer never waits between sentences.
+      const chunks = [];
+      for (const segment of segments) {
+        if (token !== runToken) return null;
+        getStatus?.(`正在预合成第 ${segment.index + 1} / ${segments.length} 段原声…`);
+        const samples = await synthesizeSegment(segment, token);
+        if (token !== runToken) return null;
+        if (!samples?.length) throw new Error("分段原声为空");
         chunks.push(samples);
       }
-      if (token !== runToken) return null;
-      const merged = joinAudioSamplesWithGaps(chunks, { sampleRate: 24000, gapSeconds: 0.25 });
-      const buffer = makeBuffer(merged, audioContext);
-      cacheBuffer(key, buffer);
-      return buffer;
+      merged = joinPassageSegments(chunks, { sampleRate: 24000 });
     }
+    if (token !== runToken) return null;
+    const buffer = makeBuffer(merged, audioContext);
+    cacheBuffer(key, buffer);
+    return buffer;
   }
 
   async function playSystem(text, rate, token) {
@@ -541,6 +588,13 @@ export function createDictationView({ mount, showToast = () => {} } = {}) {
 
   const state = {
     selection: { topic: "news", difficulty: "B2" },
+    lengthMode: "long",
+    catalogOpen: false,
+    catalogTopic: "all",
+    catalogDifficulty: "all",
+    draftAnswers: {},
+    draftResults: {},
+    draftRestored: false,
     article: null,
     step: 1,
     rate: 1,
@@ -638,11 +692,87 @@ export function createDictationView({ mount, showToast = () => {} } = {}) {
     `).join("")}</div>`;
   }
 
+  function minutesText(minutes) {
+    const value = Math.max(0.4, Number(minutes) || 0.4);
+    return `约 ${value.toFixed(1)} 分钟`;
+  }
+
+  function articleMinutes(article) {
+    if (Number(article?.estMinutes)) return Number(article.estMinutes);
+    const seconds = (article?.sentences || []).reduce((sum, sentence) => sum + estimateDuration(sentence.text), 0);
+    return Math.max(0.5, Math.round((seconds / 60) * 10) / 10);
+  }
+
+  function lengthModeControl() {
+    return `
+      <div class="dictation-length" role="group" aria-label="篇幅模式">
+        <button class="dictation-length-option ${state.lengthMode === "long" ? "active" : ""}" type="button" data-action="set-length-mode" data-mode="long" aria-pressed="${state.lengthMode === "long"}">
+          <strong>标准长篇</strong><span>2–3 分钟 · 全文 10–15 句</span>
+        </button>
+        <button class="dictation-length-option ${state.lengthMode === "short" ? "active" : ""}" type="button" data-action="set-length-mode" data-mode="short" aria-pressed="${state.lengthMode === "short"}">
+          <strong>短篇热身</strong><span>~1 分钟 · 前 6 句</span>
+        </button>
+      </div>`;
+  }
+
+  function catalogMarkup() {
+    const entries = corpusEntriesFor({
+      topic: state.catalogTopic,
+      difficulty: state.catalogDifficulty,
+      lengthMode: "all",
+    });
+    const completedIds = new Set((state.progress.completed || []).map((entry) => entry.id));
+    const topicFilters = [{ id: "all", label: "全部" }, ...DICTATION_TOPICS.map((topic) => ({ id: topic.id, label: topic.label.replace("播报", "").replace("科技", "").replace("深度", "").replace("TED ", "") }))];
+    const difficultyFilters = [{ value: "all", label: "全部" }, ...DICTATION_DIFFICULTIES.map((item) => ({ value: item.value, label: item.value }))];
+    const rows = entries.map((entry) => {
+      const meta = corpusEntryMeta(entry);
+      const done = completedIds.has(entry.id);
+      const active = state.article?.id === entry.id;
+      return `
+        <li>
+          <button class="dictation-catalog-item${active ? " active" : ""}" type="button" data-action="load-corpus" data-id="${escapeHTML(entry.id)}" aria-current="${active ? "true" : "false"}">
+            <span class="dictation-catalog-main">
+              <span class="dictation-catalog-title">${escapeHTML(entry.title)}</span>
+              <span class="dictation-catalog-source">${escapeHTML(entry.sourceName)}</span>
+            </span>
+            <span class="dictation-catalog-meta">
+              <span class="dictation-level ${escapeHTML(entry.difficulty)}">${escapeHTML(entry.difficulty)}</span>
+              <span>${minutesText(meta.estMinutes)} · ${meta.sentenceCount} 句</span>
+            </span>
+            <span class="dictation-catalog-done${done ? " done" : ""}" aria-label="${done ? "已完成" : "未完成"}">${done ? icon("check") : ""}</span>
+          </button>
+        </li>`;
+    }).join("");
+    return `
+      <section class="dictation-catalog" aria-labelledby="dictation-catalog-title">
+        <button class="dictation-catalog-toggle" type="button" data-action="toggle-catalog" aria-expanded="${state.catalogOpen}">
+          <span>
+            <strong id="dictation-catalog-title">篇目库（共 ${CORPUS_LIBRARY_SIZE} 篇）</strong>
+            <small>真实出处 · 默认 B2/C1 长篇 · 按题材与难度筛选</small>
+          </span>
+          <span class="dictation-catalog-chevron${state.catalogOpen ? " open" : ""}" aria-hidden="true">${icon("arrow")}</span>
+        </button>
+        ${state.catalogOpen ? `
+          <div class="dictation-catalog-body">
+            <p class="dictation-label">题材</p>
+            <div class="dictation-catalog-filters" role="group" aria-label="按题材筛选">
+              ${topicFilters.map((item) => `<button class="dictation-filter ${state.catalogTopic === item.id ? "active" : ""}" type="button" data-action="catalog-topic" data-topic="${item.id}" aria-pressed="${state.catalogTopic === item.id}">${item.label}</button>`).join("")}
+            </div>
+            <p class="dictation-label">难度</p>
+            <div class="dictation-catalog-filters" role="group" aria-label="按难度筛选">
+              ${difficultyFilters.map((item) => `<button class="dictation-filter ${state.catalogDifficulty === item.value ? "active" : ""}" type="button" data-action="catalog-difficulty" data-difficulty="${item.value}" aria-pressed="${state.catalogDifficulty === item.value}">${item.value === "all" ? "全部" : item.label}</button>`).join("")}
+            </div>
+            <p class="dictation-catalog-count">当前 ${entries.length} 篇 · ${state.lengthMode === "short" ? `开练取前 ${SHORT_WARMUP_SENTENCES} 句` : "长篇整篇 10–15 句 · 经典 5–7 句"}</p>
+            <ul class="dictation-catalog-list">${rows || '<li class="dictation-catalog-empty">这个筛选下暂时没有篇目。</li>'}</ul>
+          </div>` : ""}
+      </section>`;
+  }
+
   function challengeMarkup() {
-    const count = progressCount(state.progress);
+    const info = challengeProgress(state.progress);
     const completed = state.progress.completed || [];
     const dots = Array.from({ length: TEN_ARTICLE_GOAL }, (_, index) => `
-      <span class="dictation-dot${index < count ? " done" : ""}" title="${index < count ? "已啃透" : "待解锁"}">${index < count ? icon("check") : ""}</span>
+      <span class="dictation-dot${index < info.inRound ? " done" : ""}" title="${index < info.inRound ? "本轮已啃透" : "待解锁"}">${index < info.inRound ? icon("check") : ""}</span>
     `).join("");
     const list = completed.length ? `
       <div class="dictation-completed">
@@ -660,10 +790,11 @@ export function createDictationView({ mount, showToast = () => {} } = {}) {
         <div class="dictation-challenge-top">
           <div>
             <h2 id="dictation-challenge-title">十篇精听挑战</h2>
-            <p class="dictation-challenge-count">已啃透 <strong>${count}</strong> / ${TEN_ARTICLE_GOAL} 篇</p>
-            <p>十篇法则：盲听 · 听写 · 诊断 · 跟读，一篇啃透再换下一篇。</p>
+            <p class="dictation-challenge-count">第 <strong>${info.round}</strong> 轮 · 本轮 <strong>${info.inRound}</strong> / ${info.goal} 篇</p>
+            <p class="dictation-challenge-total">累计已完成 <strong>${info.total}</strong> / ${info.libraryTotal} 篇</p>
+            <p>每完成 ${info.goal} 篇就进入下一轮，十枚勋章记录当前轮次；篇目库不封顶。</p>
           </div>
-          <div class="dictation-dots" aria-label="十篇精听进度">${dots}</div>
+          <div class="dictation-dots" aria-label="第 ${info.round} 轮十篇精听进度">${dots}</div>
         </div>
         ${list}
       </section>`;
@@ -679,21 +810,25 @@ export function createDictationView({ mount, showToast = () => {} } = {}) {
       <button class="segment ${state.selection.difficulty === item.value ? "active" : ""}" type="button" data-action="select-difficulty" data-difficulty="${item.value}" aria-pressed="${state.selection.difficulty === item.value}">${item.label}</button>
     `).join("");
     const hasKey = Boolean(getApiKey());
+    const startLabel = state.lengthMode === "short" ? "开始短篇热身" : "开始长篇精听";
     return `
       <section class="dictation-picker">
         <div class="dictation-picker-heading">
           <div><h2>今天精听哪一篇？</h2><p>先盲听，再逐句听写，最后对着意群跟读。</p></div>
-          <span class="dictation-source-badge">真实出处 · 免 Key 拉取</span>
+          <span class="dictation-source-badge">${CORPUS_LIBRARY_SIZE} 篇真实出处</span>
         </div>
+        <p class="dictation-label">篇幅模式</p>
+        ${lengthModeControl()}
         <p class="dictation-label">题材</p>
         <div class="dictation-topic-grid">${topics}</div>
         <p class="dictation-label">难度</p>
         <div class="segmented-control dictation-difficulty">${difficulties}</div>
         <div class="dictation-picker-actions">
-          <button class="primary-button dictation-start" type="button" data-action="start-article" ${state.loading ? "disabled" : ""}>${state.loading ? "正在拉取真实原文…" : "开始真实原文精听"}</button>
+          <button class="primary-button dictation-start" type="button" data-action="start-article" ${state.loading ? "disabled" : ""}>${state.loading ? "正在载入真实原文…" : startLabel}</button>
+          <button class="secondary-button" type="button" data-action="start-live" ${state.loading ? "disabled" : ""}>实时拉取一篇</button>
           <button class="secondary-button" type="button" data-action="toggle-custom" aria-expanded="${state.customOpen}">${icon("link")}粘贴自己的原文</button>
         </div>
-        <p class="field-note">新闻与科普优先实时拉取 Wikipedia / Spaceflight News 公开 API；TED 与访谈来自精选真实现场原文。${hasKey ? "Gemini 只补意群、翻译与连读陷阱，绝不改写原句。" : "未配置 Gemini Key 也能练；翻译与陷阱会留白。"}</p>
+        <p class="field-note">默认从 ${CORPUS_LIBRARY_SIZE} 篇真实原文里载入 B2/C1 长篇；实时按钮会优先拉取 Wikipedia Featured / Spaceflight News 的 10–15 句长段，失败自动回退到精选真实原文。${hasKey ? "Gemini 只补意群、翻译与连读陷阱，绝不改写原句。" : "未配置 Gemini Key 也能练；翻译与陷阱会留白。"}</p>
         ${state.notice ? `<p class="dictation-notice" role="status">${escapeHTML(state.notice)}</p>` : ""}
         ${state.customOpen ? `
           <div class="dictation-custom">
@@ -718,19 +853,23 @@ export function createDictationView({ mount, showToast = () => {} } = {}) {
 
   function articleHeadMarkup() {
     const article = state.article;
-    const minutes = Math.max(1, Math.round(article.sentences.reduce((sum, sentence) => sum + estimateDuration(sentence.text), 0) / 60));
+    const minutes = articleMinutes(article);
+    const savedCount = Object.keys(state.draftResults || {}).length;
     return `
       <header class="dictation-article-head">
         <div class="dictation-head-actions">
           <button class="dictation-back" type="button" data-action="change-article" ${state.loading ? "disabled" : ""}>${icon("refresh")}${state.loading ? "正在换…" : "换一篇"}</button>
           <button class="dictation-head-link" type="button" data-action="back-to-picker">选材</button>
+          ${savedCount || state.draftRestored ? `<button class="dictation-head-link" type="button" data-action="restart-article">重新听写本篇</button>` : ""}
         </div>
         <div>
           <div class="dictation-source-row"><span class="dictation-source-badge">${sourceLabel()}</span>${sourceLineMarkup()}</div>
           <h2>${escapeHTML(article.title)}</h2>
-          <p>${escapeHTML(article.topicLabel || topicLabel(article.topic))} · ${escapeHTML(article.difficulty)} · ${article.sentences.length} 句 · 约 ${minutes} 分钟</p>
+          <p>${escapeHTML(article.topicLabel || topicLabel(article.topic))} · ${escapeHTML(article.difficulty)} · ${state.lengthMode === "short" ? `短篇热身 · 前 ${article.sentences.length} 句` : `标准长篇 · 全文 ${article.sentences.length} 句`} · ${minutesText(minutes)}</p>
+          ${savedCount ? `<p class="dictation-draft-badge">${icon("check")}已保存断点：${savedCount} 句 · 停在第 ${Math.min(article.sentences.length, state.index + 1)} 句</p>` : ""}
         </div>
       </header>
+      <div class="dictation-article-mode">${lengthModeControl()}</div>
       ${stepRailMarkup()}
       ${state.notice ? `<p class="dictation-notice" role="status">${escapeHTML(state.notice)}</p>` : ""}`;
   }
@@ -785,9 +924,16 @@ export function createDictationView({ mount, showToast = () => {} } = {}) {
     const sentence = currentSentence();
     if (!sentence) return "";
     const total = state.article.sentences.length;
+    const answered = Object.keys(state.draftResults || {}).length;
+    const resume = answered ? `
+      <div class="dictation-resume" role="status">
+        <span>已恢复断点 · 已完成 ${answered} / ${total} 句，从第 ${state.index + 1} 句继续</span>
+        <button type="button" data-action="restart-article">重新听写本篇</button>
+      </div>` : "";
     return `
       <section class="dictation-panel dictation-typing">
         <div class="dictation-sentence-progress"><span>第 ${state.index + 1} / ${total} 句</span><small>${state.index === 0 ? "先听清，再落笔" : "保持意群节奏"}</small></div>
+        ${resume}
         <div class="dictation-listen-row">
           <button class="dictation-replay" type="button" data-action="replay-sentence">${icon("volume")}重播本句</button>
           ${rateButtons()}
@@ -973,7 +1119,7 @@ export function createDictationView({ mount, showToast = () => {} } = {}) {
 
   function stepFourMarkup() {
     const completed = state.completed;
-    const count = progressCount(state.progress);
+    const info = challengeProgress(state.progress);
     return `
       <section class="dictation-panel dictation-shadow">
         <div class="dictation-shadow-head">
@@ -988,7 +1134,7 @@ export function createDictationView({ mount, showToast = () => {} } = {}) {
           ${state.recordingActive ? `<p class="dictation-record-timer" id="dictation-record-time">录音中 · 0.0s</p>` : ""}
           ${recordingMarkup()}
         </div>
-        <button class="primary-button dictation-complete" type="button" data-action="complete" ${completed ? "disabled" : ""}>${completed ? `已计入十篇挑战 · ${count} / ${TEN_ARTICLE_GOAL}` : "完成本篇精听，点亮十篇挑战"}</button>
+        <button class="primary-button dictation-complete" type="button" data-action="complete" ${completed ? "disabled" : ""}>${completed ? `本篇已完成 · 第 ${info.round} 轮 ${info.inRound} / ${info.goal}` : `完成本篇，点亮第 ${info.round} 轮第 ${info.inRound + 1} 枚勋章`}</button>
         <p class="dictation-footnote">完成会保存篇目、题材、难度与本次听写准确率。</p>
       </section>`;
   }
@@ -997,20 +1143,74 @@ export function createDictationView({ mount, showToast = () => {} } = {}) {
     const body = state.article
       ? `${articleHeadMarkup()}${state.step === 1 ? stepOneMarkup() : state.step === 2 ? stepTwoMarkup() : state.step === 3 ? stepThreeMarkup() : stepFourMarkup()}`
       : pickerMarkup();
-    mount.innerHTML = `<div class="dictation-shell">${challengeMarkup()}${body}</div>`;
+    mount.innerHTML = `<div class="dictation-shell">${catalogMarkup()}${challengeMarkup()}${body}</div>`;
     if (state.focusInput) {
       state.focusInput = false;
       window.requestAnimationFrame(() => mount.querySelector("#dictation-answer")?.focus());
     }
   }
 
-  function resetArticle(article, notice = "") {
+  function articleSnapshot(article = state.article) {
+    if (!article) return null;
+    return JSON.parse(JSON.stringify({
+      id: article.id,
+      title: article.title,
+      topic: article.topic,
+      topicLabel: article.topicLabel,
+      difficulty: article.difficulty,
+      source: article.source,
+      sourceKind: article.sourceKind,
+      sourceLabel: article.sourceLabel,
+      sourceUrl: article.sourceUrl,
+      speaker: article.speaker,
+      year: article.year,
+      lengthMode: article.lengthMode || state.lengthMode,
+      estMinutes: article.estMinutes || 0,
+      sentences: article.sentences,
+      fullSentences: article.fullSentences || article.sentences,
+      fullSentenceCount: article.fullSentenceCount || article.sentences.length,
+    }));
+  }
+
+  function persistDraft() {
+    if (!state.article) return false;
+    return saveDictationDraft({
+      articleId: state.article.id,
+      article: articleSnapshot(),
+      index: state.index,
+      step: state.step === 3 ? 3 : 2,
+      answers: state.draftAnswers,
+      results: state.draftResults,
+      updatedAt: new Date().toISOString(),
+    });
+  }
+
+  function applyDraft(draft) {
+    if (!draft?.article) return false;
+    state.article = draft.article;
+    state.lengthMode = draft.article.lengthMode === "short" ? "short" : state.lengthMode;
+    state.draftAnswers = { ...(draft.answers || {}) };
+    state.draftResults = { ...(draft.results || {}) };
+    state.sentenceAccuracies = Object.fromEntries(
+      Object.entries(state.draftResults).map(([index, result]) => [index, result.accuracy]),
+    );
+    state.index = Math.max(0, Math.min(draft.article.sentences.length - 1, draft.index));
+    state.result = state.draftResults[state.index] || null;
+    state.draft = state.draftAnswers[state.index] || "";
+    state.step = draft.step === 3 && state.result ? 3 : 2;
+    state.draftRestored = true;
+    state.hintIndex = 0;
+    state.completed = (state.progress.completed || []).some((entry) => entry.id === draft.article.id);
+    return true;
+  }
+
+  function resetArticle(article, notice = "", { restore = true, draft = null, startStep = 1 } = {}) {
     audio.stop();
     stopRecording();
     if (state.recording?.url) URL.revokeObjectURL(state.recording.url);
     state.recording = null;
     state.article = article;
-    state.step = 1;
+    state.step = startStep;
     state.heard = 0;
     state.index = 0;
     state.draft = "";
@@ -1026,13 +1226,39 @@ export function createDictationView({ mount, showToast = () => {} } = {}) {
     state.passageDuration = 0;
     state.audioStatus = "";
     state.notice = notice;
-    state.completed = (state.progress.completed || []).some((entry) => entry.id === article.id);
+    state.completed = (state.progress.completed || []).some((entry) => entry.id === article?.id);
     state.sentenceAccuracies = {};
+    state.draftAnswers = {};
+    state.draftResults = {};
+    state.draftRestored = false;
     state.focusInput = false;
     state.scoring = false;
     state.score = null;
     state.scoreError = "";
+    if (article && restore) {
+      const stored = draft || getDictationDraft(article.id);
+      if (stored && applyDraft(stored)) {
+        const restoredNote = `已恢复上次断点：第 ${state.index + 1} 句，继续听写。`;
+        state.notice = [notice, restoredNote].filter(Boolean).join(" ");
+      }
+    }
     render();
+  }
+
+  function restartArticle() {
+    if (!state.article) return;
+    const articleId = state.article.id;
+    clearDictationDraft(articleId);
+    const fresh = sliceArticleLength(state.article, state.lengthMode);
+    resetArticle(fresh, "已重新开始本篇听写。", { restore: false });
+    state.step = 2;
+    state.index = 0;
+    state.draft = "";
+    state.result = null;
+    state.focusInput = true;
+    persistDraft();
+    render();
+    showToast("已清空断点，从第 1 句重新听写。");
   }
 
   function practiceExcludeIds(extra = []) {
@@ -1041,6 +1267,54 @@ export function createDictationView({ mount, showToast = () => {} } = {}) {
       ...state.seenIds,
       ...extra,
     ])].filter(Boolean);
+  }
+
+  async function openBundledArticle(article, notice = "") {
+    if (!article) {
+      showToast("暂时没有可用原文，请稍后再试。", 6000);
+      return;
+    }
+    state.seenIds.add(article.id);
+    resetArticle(article, notice);
+    const key = getApiKey();
+    if (!key || state.step > 1 || Object.keys(state.draftResults || {}).length) return;
+    state.loading = true;
+    render();
+    const annotated = await annotateRealArticle(article, { apiKey: key, difficulty: article.difficulty });
+    state.loading = false;
+    if (state.article?.id !== article.id) return;
+    if (annotated.article !== article) {
+      resetArticle(annotated.article, [notice, annotated.notice].filter(Boolean).join(" "));
+    } else {
+      render();
+    }
+  }
+
+  async function selectCorpusEntry(entryId) {
+    if (state.loading) return;
+    const article = createCorpusArticle({ entryId, lengthMode: state.lengthMode });
+    if (!article) {
+      showToast("这篇暂时无法载入。", 5000);
+      return;
+    }
+    await openBundledArticle(article);
+  }
+
+  async function startArticle() {
+    if (state.loading) return;
+    const article = createCorpusArticle({
+      topic: state.selection.topic,
+      difficulty: state.selection.difficulty,
+      lengthMode: state.lengthMode,
+      excludeIds: practiceExcludeIds(),
+      rotation: state.loadTurn,
+    });
+    state.loadTurn += 1;
+    if (!article) {
+      showToast("这个组合下暂时没有长篇，换一个题材试试。", 5000);
+      return;
+    }
+    await openBundledArticle(article);
   }
 
   async function loadArticle({ topic, difficulty, excludeCurrent = false } = {}) {
@@ -1058,6 +1332,7 @@ export function createDictationView({ mount, showToast = () => {} } = {}) {
         difficulty: difficulty || state.selection.difficulty,
         rotation: state.loadTurn,
         excludeIds,
+        lengthMode: state.lengthMode,
       });
     } catch {
       state.loading = false;
@@ -1078,12 +1353,20 @@ export function createDictationView({ mount, showToast = () => {} } = {}) {
     if (notice) showToast(notice, 6000);
   }
 
-  async function startArticle() {
-    await loadArticle({ topic: state.selection.topic, difficulty: state.selection.difficulty });
-  }
-
   async function changeArticle() {
     if (!state.article) return;
+    if (state.article.id.startsWith("real-") || state.article.id.startsWith("curated-")) {
+      const article = createCorpusArticle({
+        topic: state.article.topic,
+        difficulty: state.article.difficulty,
+        lengthMode: state.lengthMode,
+        excludeIds: practiceExcludeIds([state.article.id]),
+        rotation: state.loadTurn,
+      });
+      state.loadTurn += 1;
+      await openBundledArticle(article);
+      return;
+    }
     await loadArticle({ topic: state.article.topic, difficulty: state.article.difficulty, excludeCurrent: true });
   }
 
@@ -1246,7 +1529,10 @@ export function createDictationView({ mount, showToast = () => {} } = {}) {
     }
     state.result = wordDiff(sentence.text, answer);
     state.sentenceAccuracies[state.index] = state.result.accuracy;
+    state.draftAnswers[state.index] = answer;
+    state.draftResults[state.index] = state.result;
     state.step = 3;
+    persistDraft();
     render();
   }
 
@@ -1255,15 +1541,17 @@ export function createDictationView({ mount, showToast = () => {} } = {}) {
     if (state.index >= state.article.sentences.length - 1) {
       state.step = 4;
       state.result = null;
+      persistDraft();
       render();
       return;
     }
     state.index += 1;
-    state.draft = "";
-    state.result = null;
+    state.draft = state.draftAnswers[state.index] || "";
+    state.result = state.draftResults[state.index] || null;
     state.hintIndex = 0;
     state.step = 2;
     state.focusInput = true;
+    persistDraft();
     render();
   }
 
@@ -1299,9 +1587,13 @@ export function createDictationView({ mount, showToast = () => {} } = {}) {
     state.progress = addCompletionToProgress(state.progress, entry);
     const saved = saveDictationProgress(state.progress);
     state.completed = true;
-    const count = progressCount(state.progress);
-    if (saved) showToast(`已点亮 ${count} / ${TEN_ARTICLE_GOAL} 篇。${count >= TEN_ARTICLE_GOAL ? "十篇挑战完成！" : ""}`, 6000);
-    else showToast("本篇完成，但浏览器阻止了进度保存。", 6000);
+    const info = challengeProgress(state.progress);
+    if (saved) {
+      const roundDone = info.inRound === 0 && info.total > 0;
+      showToast(`第 ${info.round} 轮 · 本轮 ${info.inRound} / ${info.goal} 篇 · 累计已完成 ${info.total} / ${info.libraryTotal} 篇。${roundDone ? "十篇达成，已自动进入下一轮！" : ""}`, 6000);
+    } else {
+      showToast("本篇完成，但浏览器阻止了进度保存。", 6000);
+    }
     render();
   }
 
@@ -1403,6 +1695,33 @@ export function createDictationView({ mount, showToast = () => {} } = {}) {
     }
   }
 
+  function applyLengthMode(mode) {
+    if (mode !== "long" && mode !== "short") return;
+    if (state.lengthMode === mode) {
+      render();
+      return;
+    }
+    state.lengthMode = mode;
+    if (!state.article) {
+      render();
+      return;
+    }
+    const adjusted = sliceArticleLength(state.article, mode);
+    resetArticle(
+      adjusted,
+      mode === "short" ? "已切换到短篇热身：只练前 6 句。" : "已切换回标准长篇：全文 10–15 句。",
+      { restore: false },
+    );
+    render();
+  }
+
+  function restoreLatestDraft() {
+    const draft = getLatestDictationDraft();
+    if (!draft?.article?.sentences?.length) return false;
+    resetArticle(draft.article, "", { draft });
+    return true;
+  }
+
   async function handleAction(action, target) {
     switch (action) {
       case "select-topic":
@@ -1412,6 +1731,30 @@ export function createDictationView({ mount, showToast = () => {} } = {}) {
       case "select-difficulty":
         state.selection.difficulty = target.dataset.difficulty;
         render();
+        break;
+      case "toggle-catalog":
+        state.catalogOpen = !state.catalogOpen;
+        render();
+        break;
+      case "catalog-topic":
+        state.catalogTopic = target.dataset.topic || "all";
+        render();
+        break;
+      case "catalog-difficulty":
+        state.catalogDifficulty = target.dataset.difficulty || "all";
+        render();
+        break;
+      case "load-corpus":
+        await selectCorpusEntry(target.dataset.id);
+        break;
+      case "set-length-mode":
+        applyLengthMode(target.dataset.mode);
+        break;
+      case "start-live":
+        await loadArticle({ topic: state.selection.topic, difficulty: state.selection.difficulty });
+        break;
+      case "restart-article":
+        restartArticle();
         break;
       case "set-rate":
         state.rate = Number(target.dataset.rate) || 1;
@@ -1459,6 +1802,7 @@ export function createDictationView({ mount, showToast = () => {} } = {}) {
         state.result = null;
         state.hintIndex = 0;
         state.focusInput = true;
+        persistDraft();
         render();
         break;
       case "replay-sentence":
@@ -1500,6 +1844,7 @@ export function createDictationView({ mount, showToast = () => {} } = {}) {
         state.result = null;
         state.step = 2;
         state.focusInput = true;
+        persistDraft();
         render();
         break;
       case "next-sentence":
@@ -1565,7 +1910,7 @@ export function createDictationView({ mount, showToast = () => {} } = {}) {
     }
   });
 
-  render();
+  if (!restoreLatestDraft()) render();
 
   return {
     refresh() {

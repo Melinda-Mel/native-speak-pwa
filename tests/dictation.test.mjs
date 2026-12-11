@@ -6,7 +6,10 @@ import {
   annotateRealArticle,
   blobToBase64,
   buildDictationPassageText,
+  challengeProgress,
   cleanAudioMimeType,
+  countWords,
+  createCorpusArticle,
   createCuratedArticle,
   createCustomArticle,
   CURATED_LIBRARY,
@@ -16,19 +19,31 @@ import {
   fetchSpaceflightScienceArticle,
   fetchWikipediaNewsArticle,
   joinAudioSamplesWithGaps,
+  joinPassageSegments,
   loadRealArticle,
+  LONG_PASSAGE_MAX_SENTENCES,
+  LONG_PASSAGE_MIN_SENTENCES,
   normalizeShadowingScore,
+  passageSegments,
   progressCount,
   scoreDelta,
   scoreShadowingRecording,
+  selectLongPassageSentences,
+  SHORT_WARMUP_SENTENCES,
+  sliceArticleLength,
   splitIntoSentences,
   textsPreserved,
   wordDiff,
 } from "../js/dictation-service.js";
+import { CORPUS_TOTAL, DICTATION_CORPUS } from "../js/dictation-corpus.js";
 import {
+  clearDictationDraft,
   clearDictationProgress,
+  getDictationDraft,
   getDictationProgress,
   getFavorites,
+  getLatestDictationDraft,
+  saveDictationDraft,
   saveDictationProgress,
   toggleFavorite,
 } from "../js/store.js";
@@ -96,25 +111,54 @@ test("word diff ignores case and punctuation but marks wrong, missed and extra w
   assert.equal(wordDiff("", "anything").tokens.length, 0);
 });
 
-test("curated library contains twelve real sourced excerpts across four topics", () => {
+test("bundled corpus holds 42 real sourced passages with long 10-15 sentence defaults", () => {
+  assert.equal(DICTATION_CORPUS.length, 42);
+  assert.equal(CORPUS_TOTAL, 42);
   assert.equal(CURATED_LIBRARY.length, 12);
   assert.equal(DICTATION_TOPICS.length, 4);
-  for (const topic of DICTATION_TOPICS) {
-    const entries = CURATED_LIBRARY.filter((entry) => entry.topic === topic.id);
-    assert.ok(entries.length >= 3, `${topic.id} needs three sources`);
-    for (const entry of entries) {
-      assert.ok(entry.sourceLabel.startsWith("来源："));
-      assert.match(entry.sourceUrl, /^https?:\/\//);
-      assert.ok(entry.sentences.length >= 5 && entry.sentences.length <= 7);
-      for (const sentence of entry.sentences) assert.ok(sentence.length > 3);
+  const ids = new Set(DICTATION_CORPUS.map((entry) => entry.id));
+  assert.equal(ids.size, 42);
+  const long = DICTATION_CORPUS.filter((entry) => entry.sentences.length >= LONG_PASSAGE_MIN_SENTENCES && entry.sentences.length <= LONG_PASSAGE_MAX_SENTENCES);
+  assert.ok(long.length >= 30, `expected at least 30 long passages, got ${long.length}`);
+  for (const entry of DICTATION_CORPUS) {
+    assert.ok(entry.title.length > 3);
+    assert.ok(entry.sourceName.length > 3);
+    assert.match(entry.sourceUrl, /^https?:\/\//);
+    assert.ok(["B1", "B2", "C1"].includes(entry.difficulty));
+    assert.ok(["news", "science", "ted", "interview"].includes(entry.topic));
+    assert.ok(entry.sentences.length >= 5 && entry.sentences.length <= 15);
+    for (const sentence of entry.sentences) {
+      assert.equal(sentence, sentence.trim());
+      assert.equal(sentence.includes("\n"), false);
+      assert.ok(sentence.length > 3);
     }
   }
-  const first = createCuratedArticle("ted", "B2");
-  const second = createCuratedArticle("ted", "B2", { excludeIds: [first.id] });
-  assert.notEqual(first.id, second.id);
-  assert.equal(first.sourceKind, "curated");
-  assert.ok(first.sourceLabel.startsWith("来源："));
-  assert.ok(first.sentences.length >= 5);
+  for (const entry of long) {
+    const words = countWords(entry.sentences.join(" "));
+    assert.ok(words >= 200 && words <= 430, `${entry.id} has ${words} words`);
+    assert.ok(entry.estMinutes >= 1.4, `${entry.id} needs a long runtime`);
+    assert.equal(entry.sentences.length >= 10, true);
+  }
+  // Exact-quotation spot checks: these sentences must never be reworded.
+  const feynman = DICTATION_CORPUS.find((entry) => entry.id === "real-interview-01");
+  assert.equal(feynman.sentences[0], "Richard Phillips Feynman (; May 11, 1918 – February 15, 1988) was an American theoretical physicist.");
+  assert.ok(feynman.sentences[10].includes("Surely You're Joking, Mr. Feynman! (1985)"));
+  const climate = DICTATION_CORPUS.find((entry) => entry.id === "real-news-01");
+  assert.equal(climate.sentences[0], "Present-day climate change includes both global warming—the ongoing increase in global average temperature—and its wider effects on Earth's climate system.");
+
+  const defaults = createCorpusArticle({ topic: "news", difficulty: "B2" });
+  assert.equal(defaults.sourceKind, "curated");
+  assert.ok(defaults.sourceLabel.startsWith("来源："));
+  assert.ok(defaults.sentences.length >= LONG_PASSAGE_MIN_SENTENCES && defaults.sentences.length <= LONG_PASSAGE_MAX_SENTENCES);
+  assert.ok(defaults.estMinutes >= 2);
+  assert.equal(defaults.lengthMode, "long");
+
+  const short = createCorpusArticle({ entryId: "real-news-03", lengthMode: "short" });
+  assert.equal(short.sentences.length, SHORT_WARMUP_SENTENCES);
+  assert.ok(short.fullSentenceCount >= 10);
+  const restored = sliceArticleLength(short, "long");
+  assert.equal(restored.sentences.length, short.fullSentenceCount);
+  assert.deepEqual(restored.sentences.map((sentence) => sentence.text), restored.fullSentences.map((sentence) => sentence.text));
 });
 
 test("custom pasted text is split into a playable unannotated article", () => {
@@ -127,7 +171,7 @@ test("custom pasted text is split into a playable unannotated article", () => {
   assert.equal(createCustomArticle("   ", "B2"), null);
 });
 
-test("ten-article progress persists, deduplicates and caps the badge at ten", () => {
+test("ten-article progress persists, deduplicates and rolls into unbounded rounds", () => {
   const first = { id: "a", title: "A", topic: "news", topicLabel: "新闻播报", difficulty: "B2", accuracy: 88, sentenceCount: 6, source: "curated", completedAt: new Date().toISOString() };
   const second = { ...first, id: "b", title: "B" };
   let progress = addCompletionToProgress({ version: 1, completed: [] }, first);
@@ -137,14 +181,20 @@ test("ten-article progress persists, deduplicates and caps the badge at ten", ()
   assert.equal(progress.completed.find((entry) => entry.id === "a").accuracy, 95);
   assert.equal(progressCount(progress), 2);
 
+  const nine = { version: 1, completed: Array.from({ length: 9 }, (_, index) => ({ id: `x-${index}`, title: `X ${index}`, completedAt: new Date().toISOString() })) };
+  assert.deepEqual(challengeProgress(nine), { round: 1, inRound: 9, total: 9, goal: 10, libraryTotal: 42 });
+  const ten = { version: 1, completed: Array.from({ length: 10 }, (_, index) => ({ id: `x-${index}`, title: `X ${index}`, completedAt: new Date().toISOString() })) };
+  assert.deepEqual(challengeProgress(ten), { round: 2, inRound: 0, total: 10, goal: 10, libraryTotal: 42 });
+  const twentyThree = { version: 1, completed: Array.from({ length: 23 }, (_, index) => ({ id: `x-${index}`, title: `X ${index}`, completedAt: new Date().toISOString() })) };
+  assert.deepEqual(challengeProgress(twentyThree), { round: 3, inRound: 3, total: 23, goal: 10, libraryTotal: 42 });
+  const huge = { version: 1, completed: Array.from({ length: 55 }, (_, index) => ({ id: `x-${index}`, title: `X ${index}`, completedAt: new Date().toISOString() })) };
+  assert.deepEqual(challengeProgress(huge), { round: 5, inRound: 2, total: 42, goal: 10, libraryTotal: 42 });
+
   saveDictationProgress(progress);
   const stored = getDictationProgress();
   assert.equal(stored.completed.length, 2);
   assert.equal(stored.completed[0].title, "B");
   assert.equal(stored.version, 1);
-
-  const twelve = { version: 1, completed: Array.from({ length: 12 }, (_, index) => ({ id: `x-${index}`, title: `X ${index}`, completedAt: new Date().toISOString() })) };
-  assert.equal(progressCount(twelve), 10);
 
   clearDictationProgress();
   assert.equal(getDictationProgress().completed.length, 0);
@@ -167,14 +217,10 @@ test("dictation key expressions enter the existing favorites store", () => {
   assert.equal(getFavorites().length, 0);
 });
 
-test("public news and science fetchers keep real source labels and 5-7 sentences", async () => {
-  const wikiSentences = [
-    "A new transit plan was approved by the city council on Tuesday evening.",
-    "The plan adds two bus lanes and a late-night shuttle across the river.",
-    "Officials said the changes should shorten average commutes by nine minutes.",
-    "Construction will begin in March and last for roughly eighteen months.",
-    "Residents can review the full route map on the council website this week.",
-  ];
+test("public news and science fetchers return 10-15 sentence long passages", async () => {
+  const wikiSentences = Array.from({ length: 14 }, (_, index) => (
+    `City planners added bus lane number ${index + 1} so that riders could cross the river before the morning rush hour.`
+  ));
   await withFetch(async (url, options) => {
     assert.match(String(url), /en\.wikipedia\.org\/api\/rest_v1\/feed\/featured/);
     assert.equal(options.headers.Accept, "application/json");
@@ -196,16 +242,14 @@ test("public news and science fetchers keep real source labels and 5-7 sentences
     assert.equal(article.difficulty, "C1");
     assert.match(article.sourceLabel, /^来源：Wikipedia Featured/);
     assert.equal(article.sourceUrl, "https://en.wikipedia.org/wiki/Test_Featured_Article");
-    assert.ok(article.sentences.length >= 5 && article.sentences.length <= 7);
+    assert.ok(article.sentences.length >= 10 && article.sentences.length <= 15);
+    const words = countWords(article.sentences.map((sentence) => sentence.text).join(" "));
+    assert.ok(words >= 240 && words <= 380, `${words} words`);
   });
 
-  const spaceSummary = [
-    "NASA tested a new guidance system during a recent sounding rocket flight.",
-    "The system uses a compact sensor to track the rocket's orientation in real time.",
-    "Engineers say the test produced cleaner data than their previous design.",
-    "A second flight is planned for later this year from the same launch range.",
-    "The team will publish the full results after the follow-up mission.",
-  ].join(" ");
+  const spaceSummary = Array.from({ length: 13 }, (_, index) => (
+    `Engineers checked the guidance sensor number ${index + 1} during a long sounding rocket flight over the quiet desert range while the team watched.`
+  )).join(" ");
   await withFetch(async (url) => {
     assert.match(String(url), /spaceflightnewsapi\.net/);
     return {
@@ -221,8 +265,52 @@ test("public news and science fetchers keep real source labels and 5-7 sentences
     assert.equal(article.difficulty, "B1");
     assert.match(article.sourceLabel, /^来源：Spaceflight News · NASA/);
     assert.equal(article.sourceUrl, "https://www.nasa.gov/example");
-    assert.ok(article.sentences.length >= 5 && article.sentences.length <= 7);
+    assert.ok(article.sentences.length >= 10 && article.sentences.length <= 15);
+    const words = countWords(article.sentences.map((sentence) => sentence.text).join(" "));
+    assert.ok(words >= 240 && words <= 380, `${words} words`);
   });
+});
+
+test("featured extract shortfalls fall back to the full Wikipedia article extract", async () => {
+  const fullSentences = Array.from({ length: 14 }, (_, index) => (
+    `The featured article adds background sentence ${index + 1} about the bishop and the medieval city where he worked for many years.`
+  ));
+  let actionCalls = 0;
+  await withFetch(async (url) => {
+    if (String(url).includes("action=query")) {
+      actionCalls += 1;
+      return { ok: true, status: 200, json: async () => ({ query: { pages: { 7: { extract: fullSentences.join(" ") } } } }) };
+    }
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        tfa: {
+          titles: { normalized: "Robert de Chesney" },
+          extract: "Robert de Chesney was a twelfth-century English Bishop of Lincoln. He was the brother of an important royal official. Educated at Oxford or Paris, he became Archdeacon of Leicester.",
+          content_urls: { desktop: { page: "https://en.wikipedia.org/wiki/Robert_de_Chesney" } },
+        },
+        news: [],
+      }),
+    };
+  }, async () => {
+    const article = await fetchWikipediaNewsArticle({ difficulty: "B2" });
+    assert.equal(actionCalls, 1);
+    assert.ok(article.sentences.length >= 10 && article.sentences.length <= 15);
+    assert.match(article.sourceLabel, /Featured 全文/);
+    const words = countWords(article.sentences.map((sentence) => sentence.text).join(" "));
+    assert.ok(words >= 240 && words <= 380, `${words} words`);
+  });
+});
+
+test("long passage window selector prefers 240-380 word stretches", () => {
+  const sentences = Array.from({ length: 20 }, (_, index) => (
+    `Sentence ${index + 1} keeps adding one more useful fact about the same long running story for careful listeners.`
+  ));
+  const chosen = selectLongPassageSentences(sentences);
+  assert.ok(chosen.length >= 10 && chosen.length <= 15);
+  const words = countWords(chosen.join(" "));
+  assert.ok(words >= 240 && words <= 380, `${words} words`);
 });
 
 test("loadRealArticle prefers live sources and falls back to curated real text", async () => {
@@ -231,7 +319,7 @@ test("loadRealArticle prefers live sources and falls back to curated real text",
   }, async () => {
     const { article, notice } = await loadRealArticle({ topic: "news", difficulty: "B2", rotation: 0 });
     assert.equal(article.sourceKind, "curated");
-    assert.match(article.sourceLabel, /^来源：Wikipedia Featured/);
+    assert.match(article.sourceLabel, /^来源：Wikipedia/);
     assert.match(notice, /精选真实新闻原文/);
   });
 
@@ -389,4 +477,70 @@ test("Step 1 passage text and cache identity keep the article continuous and voi
   const merged = joinAudioSamplesWithGaps(chunks, { sampleRate: 4, gapSeconds: 0.25 });
   assert.deepEqual(Array.from(merged), [1, 2, 0, 3]);
   assert.equal(joinAudioSamplesWithGaps([]).length, 0);
+});
+
+test("long step 1 passages split into 5-sentence runs and join with 0.35s breaths", () => {
+  const fourteen = Array.from({ length: 14 }, (_, index) => `Sentence number ${index + 1} for the segmented passage.`);
+  const segments = passageSegments(fourteen);
+  assert.deepEqual(segments.map((segment) => segment.sentences.length), [5, 5, 4]);
+  assert.equal(segments.length, 3);
+  assert.equal(segments[0].text, fourteen.slice(0, 5).join(" "));
+  assert.deepEqual(segments.map((segment) => segment.start), [0, 5, 10]);
+  assert.deepEqual(segments.map((segment) => segment.end), [4, 9, 13]);
+  assert.deepEqual(passageSegments([]), []);
+  assert.deepEqual(passageSegments(["One.", "Two.", "Three."], { sentencesPerSegment: 2 }).map((segment) => segment.sentences.length), [2, 1]);
+
+  // A single 0.35s breath at 20 Hz = 7 silence samples between segments.
+  const merged = joinPassageSegments([Float32Array.from([1, 2]), Float32Array.from([3]), Float32Array.from([4, 5])], { sampleRate: 20 });
+  assert.equal(merged.length, 2 + 7 + 1 + 7 + 2);
+  assert.deepEqual(Array.from(merged), [1, 2, 0, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 4, 5]);
+  assert.equal(joinPassageSegments([]).length, 0);
+});
+
+test("dictation drafts persist sentence index, answers and diff results", () => {
+  const article = createCorpusArticle({ entryId: "real-news-03", lengthMode: "long" });
+  const answer = "Cities grow quickly and change the way people live";
+  const result = wordDiff(article.sentences[0].text, answer);
+  const saved = saveDictationDraft({
+    articleId: article.id,
+    article,
+    index: 4,
+    step: 3,
+    answers: { 0: answer, 4: "half answered sentence" },
+    results: { 0: result },
+    updatedAt: "2026-12-12T10:00:00.000Z",
+  });
+  assert.equal(saved, true);
+  const draft = getDictationDraft(article.id);
+  assert.ok(draft);
+  assert.equal(draft.articleId, article.id);
+  assert.equal(draft.index, 4);
+  assert.equal(draft.step, 3);
+  assert.equal(draft.answers[0], answer);
+  assert.equal(draft.answers[4], "half answered sentence");
+  assert.equal(draft.results[0].accuracy, result.accuracy);
+  assert.equal(draft.results[0].tokens.length, result.tokens.length);
+  assert.equal(draft.article.sentences.length, article.sentences.length);
+  assert.equal(draft.article.fullSentenceCount, article.fullSentenceCount);
+  assert.equal(getLatestDictationDraft().articleId, article.id);
+
+  assert.equal(clearDictationDraft(article.id), true);
+  assert.equal(getDictationDraft(article.id), null);
+  assert.equal(getLatestDictationDraft(), null);
+});
+
+test("draft storage clamps indexes and keeps only the newest drafts", () => {
+  const article = createCorpusArticle({ entryId: "real-news-07", lengthMode: "long" });
+  saveDictationDraft({
+    articleId: article.id,
+    article,
+    index: 999,
+    step: 3,
+    answers: { 999: "outside", 0: "inside" },
+    results: { 999: { accuracy: 120 } },
+  });
+  const draft = getDictationDraft(article.id);
+  assert.equal(draft.index, article.sentences.length - 1);
+  assert.deepEqual(draft.answers, { 0: "inside" });
+  assert.deepEqual(draft.results, {});
 });

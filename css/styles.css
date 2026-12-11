@@ -722,3 +722,62 @@ a.dictation-source-link:hover { color: var(--accent-dark); text-decoration-color
   html { scroll-behavior: auto; }
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+
+/* Dictation catalogue, length mode, multi-round progress and draft restore */
+.dictation-catalog { overflow: hidden; border: 1px solid var(--line); border-radius: 18px; background: rgba(255, 253, 249, .78); box-shadow: 0 12px 30px rgba(49, 36, 22, .045); }
+.dictation-catalog-toggle { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 15px 18px; border: 0; background: transparent; color: var(--ink); text-align: left; }
+.dictation-catalog-toggle:hover { background: rgba(247, 231, 222, .35); }
+.dictation-catalog-toggle strong { display: block; font: 400 19px/1.2 var(--serif); letter-spacing: -.01em; }
+.dictation-catalog-toggle small { display: block; margin-top: 4px; color: var(--muted); font-size: 10.5px; line-height: 1.5; }
+.dictation-catalog-chevron { flex: none; width: 30px; height: 30px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 50%; color: var(--accent-dark); transition: transform .2s, background .2s; }
+.dictation-catalog-chevron .icon { width: 14px; height: 14px; }
+.dictation-catalog-chevron.open { transform: rotate(90deg); background: #f7e7de; }
+.dictation-catalog-body { padding: 0 18px 17px; border-top: 1px solid var(--line); }
+.dictation-catalog-body .dictation-label { margin-top: 13px; }
+.dictation-catalog-filters { display: flex; flex-wrap: wrap; gap: 6px; }
+.dictation-filter { min-height: 34px; padding: 5px 12px; border: 1px solid var(--line); border-radius: 999px; background: #fffdfa; color: var(--muted); font-size: 11px; font-weight: 600; }
+.dictation-filter:hover { border-color: #d9cfc2; color: var(--ink); }
+.dictation-filter.active { border-color: #dcaa93; background: #f7e7de; color: var(--accent-dark); }
+.dictation-catalog-count { margin-top: 13px; color: var(--muted); font-size: 10.5px; line-height: 1.5; }
+.dictation-catalog-list { max-height: 430px; margin: 9px 0 0; padding: 0; overflow-y: auto; overscroll-behavior: contain; list-style: none; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+.dictation-catalog-item { width: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 9px 7px; border: 0; border-bottom: 1px dashed var(--line); background: transparent; color: var(--ink); text-align: left; border-radius: 8px; }
+.dictation-catalog-item:hover { background: #fffaf3; }
+.dictation-catalog-item.active { background: #f7e7de; }
+.dictation-catalog-main { flex: 1 1 190px; min-width: 0; display: grid; gap: 2px; }
+.dictation-catalog-title { font: 400 14px/1.35 var(--serif); overflow-wrap: anywhere; }
+.dictation-catalog-source { color: var(--muted); font-size: 10px; line-height: 1.45; overflow-wrap: anywhere; }
+.dictation-catalog-meta { flex: none; display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 10px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.dictation-level { display: inline-grid; place-items: center; min-width: 30px; padding: 2px 6px; border-radius: 999px; background: var(--paper-deep); color: #514c45; font-size: 9.5px; font-weight: 700; letter-spacing: .02em; }
+.dictation-level.B1 { background: #e8f0e9; color: #315c3e; }
+.dictation-level.B2 { background: #f7e7de; color: var(--accent-dark); }
+.dictation-level.C1 { background: #e7e5f2; color: #4a4570; }
+.dictation-catalog-done { flex: none; width: 18px; height: 18px; display: grid; place-items: center; border-radius: 50%; }
+.dictation-catalog-done.done { background: var(--sage); color: #fff; }
+.dictation-catalog-done .icon { width: 11px; height: 11px; stroke-width: 2.6; }
+.dictation-catalog-empty { padding: 15px 7px; color: var(--muted); font-size: 11px; }
+
+.dictation-length { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.dictation-length-option { min-width: 0; padding: 10px 11px; border: 1px solid var(--line); border-radius: 12px; background: #fffdfa; color: var(--ink); text-align: left; transition: border-color .2s, background .2s, box-shadow .2s; }
+.dictation-length-option strong { display: block; font-size: 12px; font-weight: 650; }
+.dictation-length-option span { display: block; margin-top: 3px; color: var(--muted); font-size: 9.5px; line-height: 1.4; }
+.dictation-length-option.active { border-color: #dcaa93; background: #f7e7de; box-shadow: 0 7px 18px rgba(217, 107, 67, .1); }
+.dictation-length-option.active strong { color: var(--accent-dark); }
+.dictation-article-mode { margin: -6px 2px 13px; }
+.dictation-article-mode .dictation-length-option { padding: 8px 10px; }
+.dictation-draft-badge { display: inline-flex; align-items: center; gap: 4px; margin-top: 7px; padding: 3px 8px; border-radius: 999px; background: #e9f2ea; color: #315c3e; font-size: 10px; font-weight: 600; }
+.dictation-draft-badge .icon { width: 12px; height: 12px; stroke-width: 2.6; }
+.dictation-resume { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-top: 11px; padding: 9px 11px; border: 1px solid #d9e4d9; border-radius: 11px; background: #f2f7f1; color: #315c3e; font-size: 10.5px; line-height: 1.5; }
+.dictation-resume button { min-height: 34px; padding: 5px 11px; border: 1px solid #b9cdb9; border-radius: 999px; background: #fff; color: #315c3e; font-size: 10.5px; font-weight: 650; }
+.dictation-challenge-total { margin-top: 4px; color: var(--muted); font-size: 11px; }
+.dictation-challenge-total strong { color: var(--ink); font-weight: 650; }
+
+@media (max-width: 480px) {
+  .dictation-catalog-toggle { padding: 13px 14px; }
+  .dictation-catalog-body { padding: 0 14px 14px; }
+  .dictation-catalog-list { max-height: 360px; }
+  .dictation-catalog-main { flex-basis: 150px; }
+  .dictation-catalog-meta { font-size: 9.5px; }
+  .dictation-length-option { padding: 9px 9px; }
+  .dictation-length-option strong { font-size: 11px; }
+  .dictation-length-option span { font-size: 9px; }
+}

@@ -1,8 +1,25 @@
 // Pure helpers and content for the four-step dictation workout. No DOM access
 // here so the diffing, segmentation and challenge rules stay unit-testable.
 
+import { CORPUS_TOTAL, DICTATION_CORPUS, corpusEntryById } from "./dictation-corpus.js";
+
 export const DICTATION_MODEL = "gemini-3.5-flash-lite";
 export const TEN_ARTICLE_GOAL = 10;
+export const CORPUS_LIBRARY_SIZE = CORPUS_TOTAL;
+
+// A "standard long" passage is 10-15 sentences and roughly 2-3 minutes of
+// speech. The short warm-up keeps only the first six sentences for a commute.
+export const LONG_PASSAGE_MIN_SENTENCES = 10;
+export const LONG_PASSAGE_MAX_SENTENCES = 15;
+export const SHORT_WARMUP_SENTENCES = 6;
+export const LONG_PASSAGE_MIN_WORDS = 200;
+export const LONG_PASSAGE_TARGET_MIN_WORDS = 240;
+export const LONG_PASSAGE_TARGET_MAX_WORDS = 380;
+
+// Step 1 pre-synthesises the passage in 5-sentence runs, then glues the audio
+// together with one short natural breath so playback never waits mid-passage.
+export const PASSAGE_SEGMENT_SENTENCES = 5;
+export const PASSAGE_SEGMENT_BREATH_SECONDS = 0.35;
 
 export const DICTATION_TOPICS = [
   { id: "news", label: "新闻播报", hint: "事实密集，练数字与人名" },
@@ -19,208 +36,10 @@ export const DICTATION_DIFFICULTIES = [
 
 const TOPIC_IDS = new Set(DICTATION_TOPICS.map((topic) => topic.id));
 
-// Twelve real excerpts from public speeches, interviews and open knowledge
-// sources. The texts are kept as exact quotations; only the teaching
-// annotations are added later (and Gemini is never allowed to rewrite them).
-export const CURATED_LIBRARY = [
-  {
-    id: "curated-ted-jobs-2005",
-    topic: "ted",
-    title: "Stay hungry, stay foolish",
-    speaker: "Steve Jobs",
-    year: 2005,
-    sourceLabel: "来源：Stanford 2005 · Steve Jobs",
-    sourceUrl: "https://news.stanford.edu/2005/06/12/youve-got-find-love-jobs-says/",
-    sentences: [
-      "I am honored to be with you today at your commencement from one of the finest universities in the world.",
-      "I never graduated from college.",
-      "Truth be told, this is the closest I've ever gotten to a college graduation.",
-      "Today I want to tell you three stories from my life.",
-      "That's it.",
-      "No big deal.",
-      "Just three stories.",
-    ],
-  },
-  {
-    id: "curated-ted-emma-watson-2014",
-    topic: "ted",
-    title: "Gender equality is your issue too",
-    speaker: "Emma Watson",
-    year: 2014,
-    sourceLabel: "来源：UN HeForShe 2014 · Emma Watson",
-    sourceUrl: "https://www.unwomen.org/en/news/stories/2014/9/emma-watson-speech-at-the-heforshe-campaign-launch",
-    sentences: [
-      "I am reaching out to you because I need your help.",
-      "We want to end gender inequality, and to do this we need everyone involved.",
-      "This is the first campaign of its kind at the UN.",
-      "We want to try and galvanize as many men and boys as possible to be advocates for change.",
-      "And we don't just want to talk about it, we want to make sure it is tangible.",
-    ],
-  },
-  {
-    id: "curated-ted-jk-rowling-2008",
-    topic: "ted",
-    title: "The fringe benefits of failure",
-    speaker: "J.K. Rowling",
-    year: 2008,
-    sourceLabel: "来源：Harvard 2008 · J.K. Rowling",
-    sourceUrl: "https://news.harvard.edu/gazette/story/2008/06/text-of-j-k-rowling-speech/",
-    sentences: [
-      "It is impossible to live without failing at something, unless you live so cautiously that you might as well not have lived at all—in which case, you fail by default.",
-      "The knowledge that you have emerged wiser and stronger from setbacks means that you are, ever after, secure in your ability to survive.",
-      "You will never truly know yourself, or the strength of your relationships, until both have been tested by adversity.",
-      "Such knowledge is a true gift, for all that it is painfully won, and it has been worth more than any qualification I ever earned.",
-      "So given a Time Turner, I would tell my 21-year-old self that personal happiness lies in knowing that life is not a check-list of acquisition or achievement.",
-    ],
-  },
-  {
-    id: "curated-interview-feynman-1981",
-    topic: "interview",
-    title: "The pleasure of finding things out",
-    speaker: "Richard Feynman",
-    year: 1981,
-    sourceLabel: "来源：BBC 1981 · Richard Feynman",
-    sourceUrl: "https://www.bbc.co.uk/programmes/p018dvyg",
-    sentences: [
-      "I have a friend who's an artist and he's sometimes taken a view which I don't agree with very well.",
-      "He'll hold up a flower and say 'look how beautiful it is,' and I'll agree.",
-      "Then he says 'I as an artist can see how beautiful this is but you as a scientist take this all apart and it becomes a dull thing,' and I think that he's kind of nutty.",
-      "First of all, the beauty that he sees is available to other people and to me too, I believe.",
-      "Although I may not be quite as refined aesthetically as he is, I can appreciate the beauty of a flower.",
-      "At the same time, I see much more about the flower than he sees.",
-      "I could imagine the cells in there, the complicated actions inside, which also have a beauty.",
-    ],
-  },
-  {
-    id: "curated-interview-michelle-obama-2016",
-    topic: "interview",
-    title: "When they go low, we go high",
-    speaker: "Michelle Obama",
-    year: 2016,
-    sourceLabel: "来源：DNC 2016 · Michelle Obama",
-    sourceUrl: "https://www.npr.org/2016/07/25/487409276/transcript-michelle-obamas-speech-at-the-democratic-national-convention",
-    sentences: [
-      "When they go low, we go high.",
-      "That is the story of this country.",
-      "That is the story of generations of people who felt the lash of bondage, the shame of servitude, the sting of segregation, but who kept on striving and hoping and doing what needed to be done so that today I wake up every morning in a house that was built by slaves.",
-      "And I watch my daughters, two beautiful, intelligent, black young women, playing with their dogs on the White House lawn.",
-      "And because of Hillary Clinton, my daughters and all our sons and daughters now take for granted that a woman can be president of the United States.",
-    ],
-  },
-  {
-    id: "curated-interview-elon-musk-2012",
-    topic: "interview",
-    title: "Reason from first principles",
-    speaker: "Elon Musk",
-    year: 2012,
-    sourceLabel: "来源：Foundation 20 · Elon Musk",
-    sourceUrl: "https://www.youtube.com/watch?v=JVH2nH5S6Vk",
-    sentences: [
-      "I think it's important to reason from first principles rather than by analogy.",
-      "The normal way we conduct our lives is we reason by analogy.",
-      "We are doing this because it's like something else that was done, or it is like what other people are doing.",
-      "With first principles you boil things down to the most fundamental truths you can imagine and then reason up from there.",
-      "That takes a lot more mental energy.",
-    ],
-  },
-  {
-    id: "curated-news-hurricane-frances",
-    topic: "news",
-    title: "Hurricane Frances reaches Florida",
-    year: 2004,
-    sourceLabel: "来源：Wikipedia Featured · Hurricane Frances · 2026-12-11",
-    sourceUrl: "https://en.wikipedia.org/wiki/Hurricane_Frances",
-    sentences: [
-      "Hurricane Frances was the second of four Atlantic hurricanes to affect the U.S. state of Florida during the 2004 season.",
-      "A deadly and destructive tropical cyclone, Frances also struck the Bahamas and other portions of the Southeastern United States.",
-      "A Cape Verde hurricane, it formed on August 25 from a tropical wave in the tropical Atlantic Ocean.",
-      "Within 18 hours of developing, the depression strengthened into Tropical Storm Frances, the sixth named storm of the season.",
-      "By late the next day, Frances attained hurricane status, and it strengthened further to a major hurricane by August 27.",
-      "On the following day, Frances became a Category 4 hurricane on the Saffir-Simpson scale, attaining maximum sustained winds of 145 mph (230 km/h).",
-      "At the time, the hurricane was passing about 135 mi (215 km) north of Saint Thomas, U.S. Virgin Islands.",
-    ],
-  },
-  {
-    id: "curated-news-map",
-    topic: "news",
-    title: "How maps shape the modern world",
-    sourceLabel: "来源：Wikipedia Featured · Map · 2026-12-06",
-    sourceUrl: "https://en.wikipedia.org/wiki/Map",
-    sentences: [
-      "A map is a representation or abstraction of geographic reality.",
-      "Maps are used for a wide range of purposes, including navigation, scientific research, governance, and warfare.",
-      "A common use is route planning, which enables users to find their way to their destination.",
-      "Specialized maps called charts are used for nautical navigation and aviation.",
-      "Scientists use maps to organize spatial data in fields such as geology, meteorology, seismology and demographics.",
-      "Governments use maps for administrative functions such as census, electoral districts, property taxation, dispatching police, and coordinating disaster relief.",
-      "Military and security organizations use maps for mission planning, surveillance, border management, logistics, and intelligence analysis.",
-    ],
-  },
-  {
-    id: "curated-news-fremantle-prison",
-    topic: "news",
-    title: "Fremantle Prison closes its gates",
-    year: 1991,
-    sourceLabel: "来源：Wikipedia Featured · Fremantle Prison · 2026-11-29",
-    sourceUrl: "https://en.wikipedia.org/wiki/Fremantle_Prison",
-    sentences: [
-      "Fremantle Prison, sometimes referred to as Fremantle Gaol or Fremantle Jail, is a former Australian prison and World Heritage Site in Fremantle, Western Australia.",
-      "The site includes the prison cellblocks, gatehouse, perimeter walls, cottages, and tunnels.",
-      "It was initially used to hold convicts transported from Britain, but was transferred to the colonial government in 1886 for use for locally sentenced prisoners.",
-      "Royal Commissions in 1898 and 1911 instigated some reform to the prison system, but significant changes did not begin until the 1960s.",
-      "The government department in charge of the prison underwent several reorganisations in the 1970s and 1980s, but the culture of Fremantle Prison was resistant to change.",
-      "Growing prisoner discontent culminated in a 1988 riot with guards taken hostage and a fire that caused $1.8 million worth of damage.",
-      "The prison closed in 1991, replaced by the new maximum-security Casuarina Prison.",
-    ],
-  },
-  {
-    id: "curated-science-photosynthesis",
-    topic: "science",
-    title: "How photosynthesis powers life",
-    sourceLabel: "来源：Wikipedia · Photosynthesis",
-    sourceUrl: "https://en.wikipedia.org/wiki/Photosynthesis",
-    sentences: [
-      "Photosynthesis is a system of biological processes by which photopigment-bearing autotrophic organisms, such as most plants, algae and cyanobacteria, convert light energy—typically from sunlight—into the chemical energy necessary to fuel their metabolism.",
-      "The term photosynthesis usually refers to oxygenic photosynthesis, a process that releases oxygen as a byproduct of water splitting.",
-      "Photosynthetic organisms store the converted chemical energy within the bonds of intracellular organic compounds, typically carbohydrates like sugars, starches, phytoglycogen and cellulose.",
-      "When needing to use this stored energy, an organism's cells then metabolize the organic compounds through cellular respiration.",
-      "Photosynthesis plays a critical role in producing and maintaining the oxygen content of the Earth's atmosphere, and it supplies most of the biological energy necessary for complex life on Earth.",
-      "Some organisms also perform anoxygenic photosynthesis, which does not produce oxygen.",
-    ],
-  },
-  {
-    id: "curated-science-black-hole",
-    topic: "science",
-    title: "What is a black hole?",
-    sourceLabel: "来源：Wikipedia · Black hole",
-    sourceUrl: "https://en.wikipedia.org/wiki/Black_hole",
-    sentences: [
-      "A black hole is an astronomical body so compact that its gravity prevents anything, including light, from escaping.",
-      "Albert Einstein's theory of general relativity, which describes gravitation as the curvature of spacetime, predicts that any sufficiently compact mass will form a black hole.",
-      "The boundary of no escape is called the event horizon.",
-      "In general relativity, crossing a black hole's event horizon traps an object inside but produces no locally detectable change.",
-      "General relativity also predicts that every black hole should have a central singularity, where the curvature of spacetime is infinite.",
-      "Objects whose gravitational fields are too strong for light to escape were first considered in the 18th century.",
-      "In 1916, the first solution of general relativity that would characterise a black hole was found.",
-    ],
-  },
-  {
-    id: "curated-science-jwst",
-    topic: "science",
-    title: "The James Webb Space Telescope",
-    sourceLabel: "来源：Wikipedia · James Webb Space Telescope",
-    sourceUrl: "https://en.wikipedia.org/wiki/James_Webb_Space_Telescope",
-    sentences: [
-      "The James Webb Space Telescope (JWST) is a space telescope designed to conduct infrared astronomy.",
-      "It is the largest telescope in space, and is equipped with high-resolution and high-sensitivity instruments, allowing it to view objects too old, distant, or faint for the Hubble Space Telescope.",
-      "This enables investigations across many fields of astronomy and cosmology, such as observation of the first stars and the formation of the first galaxies, and detailed atmospheric characterization of potentially habitable exoplanets.",
-      "Despite Webb's mirror diameter being 2.7 times larger than that of the Hubble Space Telescope, it produces images of comparable resolution because it observes in the infrared spectrum, which has longer wavelengths than the Hubble's visible spectrum.",
-      "The longer the wavelength the telescope is designed to observe, the larger the information-gathering surface required to achieve the desired resolution.",
-      "The Webb was launched on 25 December 2021 on an Ariane 5 rocket from Kourou, French Guiana.",
-      "In January 2022, it arrived at its destination, a solar orbit near the Sun–Earth L2 Lagrange point, about 1.5 million kilometers (930,000 mi) from Earth.",
-    ],
-  },
-];
+// The 12 classic excerpts live in the bundled 42-passage corpus so the
+// catalogue, the challenge and the default long passage all share one source
+// of truth. Kept as an alias for callers that only need the curated subset.
+export const CURATED_LIBRARY = DICTATION_CORPUS.filter((entry) => entry.id.startsWith("curated-"));
 
 const SCIENCE_TOPICS = ["Photosynthesis", "Black hole", "James Webb Space Telescope", "CRISPR", "Vaccine", "Plate tectonics"];
 const DAY_MS = 86400000;
@@ -419,11 +238,11 @@ export function normalizeDictationArticle(payload, meta = {}) {
   const sentences = (Array.isArray(payload.sentences) ? payload.sentences : [])
     .map(normalizeDictationSentence)
     .filter(Boolean)
-    .slice(0, 12);
+    .slice(0, LONG_PASSAGE_MAX_SENTENCES);
   if (!sentences.length) return null;
   const topic = TOPIC_IDS.has(meta.topic) ? meta.topic : "news";
   const difficulty = ["B1", "B2", "C1"].includes(meta.difficulty) ? meta.difficulty : "B2";
-  return {
+  const article = {
     id: meta.id || `dictation-${topic}-${difficulty}-${hashText(sentences.map((sentence) => sentence.text).join(" "))}`,
     title: cleanText(payload.title) || cleanText(meta.title) || "Cadence 精听练习",
     topic,
@@ -436,25 +255,90 @@ export function normalizeDictationArticle(payload, meta = {}) {
     speaker: cleanText(meta.speaker || payload.speaker),
     year: Number(meta.year || payload.year) || null,
     sentences,
+    fullSentences: sentences.slice(),
+    fullSentenceCount: sentences.length,
+    lengthMode: "long",
+  };
+  return article;
+}
+
+const WORD_PATTERN = /[A-Za-z0-9]+(?:['’][A-Za-z0-9]+)*/g;
+
+export function countWords(text) {
+  return String(text || "").match(WORD_PATTERN)?.length || 0;
+}
+
+function corpusWordCount(entry) {
+  return Number(entry?.wordCount) || countWords((entry?.sentences || []).join(" "));
+}
+
+export function corpusEntryMeta(entry) {
+  const sentences = Array.isArray(entry?.sentences) ? entry.sentences : [];
+  const wordCount = corpusWordCount(entry);
+  return {
+    id: entry?.id || "",
+    title: entry?.title || "",
+    topic: entry?.topic || "news",
+    difficulty: entry?.difficulty || "B2",
+    sourceName: entry?.sourceName || "",
+    sourceUrl: entry?.sourceUrl || "",
+    sentenceCount: sentences.length,
+    wordCount,
+    estMinutes: Number(entry?.estMinutes) || Math.max(0.5, Math.round((wordCount / 132) * 10) / 10),
   };
 }
 
-function curatedPool(topicId) {
-  const topic = TOPIC_IDS.has(topicId) ? topicId : "news";
-  return CURATED_LIBRARY.filter((entry) => entry.topic === topic);
+export function corpusEntriesFor({ topic = "all", difficulty = "all", lengthMode = "long" } = {}) {
+  return DICTATION_CORPUS.filter((entry) => {
+    if (topic !== "all" && entry.topic !== topic) return false;
+    if (difficulty !== "all" && entry.difficulty !== difficulty) return false;
+    if (lengthMode === "long" && (entry.sentences.length < LONG_PASSAGE_MIN_SENTENCES || entry.sentences.length > LONG_PASSAGE_MAX_SENTENCES)) return false;
+    return true;
+  });
 }
 
-export function createCuratedArticle(topicId = "news", difficulty = "B2", { excludeIds = [] } = {}) {
-  const topic = TOPIC_IDS.has(topicId) ? topicId : "news";
-  const pool = curatedPool(topic);
-  const fresh = pool.filter((entry) => !excludeIds.includes(entry.id));
-  const entry = (fresh.length ? fresh : pool)[0];
-  return normalizeDictationArticle(
-    { title: entry.title, sentences: entry.sentences.map((text) => ({ text })) },
+function difficultyRank(entry) {
+  return entry.difficulty === "C1" ? 0 : entry.difficulty === "B2" ? 1 : 2;
+}
+
+export function createCorpusArticle({
+  entryId = "",
+  topic = "all",
+  difficulty = "all",
+  lengthMode = "long",
+  excludeIds = [],
+  rotation = 0,
+} = {}) {
+  let entry = entryId ? corpusEntryById(entryId) : null;
+  if (!entry) {
+    const pool = corpusEntriesFor({ topic, difficulty, lengthMode });
+    const fresh = pool.filter((item) => !excludeIds.includes(item.id));
+    const candidates = (fresh.length ? fresh : pool).slice().sort((left, right) => {
+      if (lengthMode === "long") {
+        // Prefer B2/C1 passages that actually run past two minutes before
+        // falling back to the shortest long passages.
+        const leftShort = Number(left.estMinutes || 0) < 2 ? 1 : 0;
+        const rightShort = Number(right.estMinutes || 0) < 2 ? 1 : 0;
+        if (leftShort !== rightShort) return leftShort - rightShort;
+        const rank = difficultyRank(left) - difficultyRank(right);
+        if (rank) return rank;
+        return Number(right.wordCount || 0) - Number(left.wordCount || 0);
+      }
+      return 0;
+    });
+    if (!candidates.length) return null;
+    entry = candidates[((Number(rotation) || 0) % candidates.length + candidates.length) % candidates.length];
+  }
+  const fullSentences = entry.sentences.map((text) => normalizeDictationSentence({ text })).filter(Boolean);
+  if (!fullSentences.length) return null;
+  const limit = lengthMode === "short" ? SHORT_WARMUP_SENTENCES : LONG_PASSAGE_MAX_SENTENCES;
+  const sentences = fullSentences.slice(0, limit);
+  const article = normalizeDictationArticle(
+    { title: entry.title, sentences },
     {
       id: entry.id,
-      topic,
-      difficulty,
+      topic: entry.topic,
+      difficulty: entry.difficulty,
       sourceKind: "curated",
       sourceLabel: entry.sourceLabel,
       sourceUrl: entry.sourceUrl,
@@ -462,6 +346,19 @@ export function createCuratedArticle(topicId = "news", difficulty = "B2", { excl
       year: entry.year,
     },
   );
+  if (!article) return null;
+  article.sourceName = entry.sourceName;
+  article.lengthMode = lengthMode;
+  article.fullSentences = fullSentences;
+  article.fullSentenceCount = fullSentences.length;
+  article.estMinutes = Number(entry.estMinutes) || Math.max(0.5, Math.round((corpusWordCount(entry) / 132) * 10) / 10);
+  return article;
+}
+
+// Backwards-compatible entry point: "curated" now means "bundled real source".
+export function createCuratedArticle(topicId = "news", difficulty = "B2", { excludeIds = [], lengthMode = "long", rotation = 0 } = {}) {
+  const topic = topicId === "all" || TOPIC_IDS.has(topicId) ? topicId : "news";
+  return createCorpusArticle({ topic, difficulty, lengthMode, excludeIds, rotation });
 }
 
 export function createCustomArticle(text, difficulty = "B2") {
@@ -486,13 +383,13 @@ export function createCustomArticle(text, difficulty = "B2") {
   return article;
 }
 
-function usableSentences(parts, limit = 7) {
+function usableSentences(parts, limit = LONG_PASSAGE_MAX_SENTENCES) {
   const seen = new Set();
   const output = [];
   for (const raw of Array.isArray(parts) ? parts : [parts]) {
     for (const piece of splitIntoSentences(stripHtml(raw))) {
       const text = cleanText(piece).replace(/\s*\[…\]$/, "");
-      if (text.length < 18 || text.length > 300) continue;
+      if (text.length < 18 || text.length > 600) continue;
       const key = text.toLowerCase();
       if (seen.has(key)) continue;
       seen.add(key);
@@ -501,6 +398,41 @@ function usableSentences(parts, limit = 7) {
     }
   }
   return output;
+}
+
+// Pick the most listenable 10-15 sentence window out of a longer extract.
+// Windows whose word count lands in 240-380 are preferred; otherwise the
+// richest window still wins so the caller can decide whether to fall back.
+export function selectLongPassageSentences(sentences, {
+  minSentences = LONG_PASSAGE_MIN_SENTENCES,
+  maxSentences = LONG_PASSAGE_MAX_SENTENCES,
+  minWords = LONG_PASSAGE_TARGET_MIN_WORDS,
+  maxWords = LONG_PASSAGE_TARGET_MAX_WORDS,
+  targetWords = 308,
+} = {}) {
+  const list = (Array.isArray(sentences) ? sentences : []).map(cleanText).filter(Boolean);
+  if (!list.length) return [];
+  let best = null;
+  for (let start = 0; start < list.length; start += 1) {
+    let words = 0;
+    const hardLimit = Math.min(list.length, start + maxSentences);
+    for (let end = start; end < hardLimit; end += 1) {
+      words += countWords(list[end]);
+      const count = end - start + 1;
+      if (count < minSentences) continue;
+      const inRange = words >= minWords && words <= maxWords;
+      const score = (inRange ? 100000 : 0) + count * 100 - Math.abs(words - targetWords);
+      if (!best || score > best.score) {
+        best = { score, sentences: list.slice(start, end + 1), wordCount: words, inRange };
+      }
+      if (words > maxWords * 1.2 && count >= maxSentences) break;
+    }
+  }
+  const chosen = best?.sentences || [];
+  if (chosen.length < minSentences) {
+    return list.length <= maxSentences ? list : list.slice(0, maxSentences);
+  }
+  return chosen;
 }
 
 function stripHtml(value) {
@@ -536,6 +468,14 @@ function wikiDate(date) {
   return `${date.getUTCFullYear()}/${String(date.getUTCMonth() + 1).padStart(2, "0")}/${String(date.getUTCDate()).padStart(2, "0")}`;
 }
 
+async function fetchWikipediaFullExtract(title) {
+  const url = `https://en.wikipedia.org/w/api.php?action=query&prop=extracts&explaintext=1&format=json&redirects=1&titles=${encodeURIComponent(title)}`;
+  const payload = await fetchJson(url, { timeout: 9000 });
+  const pages = payload?.query?.pages;
+  if (!pages || typeof pages !== "object") return "";
+  return Object.values(pages).map((page) => page?.extract || "").join("\n");
+}
+
 export async function fetchWikipediaNewsArticle({ rotation = 0, excludeIds = [], difficulty = "B2" } = {}) {
   let lastError = null;
   for (let attempt = 0; attempt < 5; attempt += 1) {
@@ -548,15 +488,33 @@ export async function fetchWikipediaNewsArticle({ rotation = 0, excludeIds = [],
       const title = cleanText(featured.titles?.normalized || featured.title || "Wikipedia Featured Article");
       const id = `wiki-${dateKey}-${hashText(title)}`;
       if (excludeIds.includes(id)) continue;
-      let texts = usableSentences(featured.extract || "");
+      const featuredTexts = usableSentences(featured.extract || "");
+      let texts = selectLongPassageSentences(featuredTexts);
       let usedNews = false;
-      if (texts.length < 5) {
-        const news = (payload?.news || []).map((item) => item.story || "");
-        texts = usableSentences([featured.extract || "", ...news]);
-        usedNews = texts.length > usableSentences(featured.extract || "").length;
+      let usedFullArticle = false;
+      if (texts.length < LONG_PASSAGE_MIN_SENTENCES) {
+        try {
+          const fullText = await fetchWikipediaFullExtract(title);
+          const fullSelection = selectLongPassageSentences(usableSentences(fullText));
+          if (fullSelection.length > texts.length) {
+            texts = fullSelection;
+            usedFullArticle = true;
+          }
+        } catch {
+          // The featured extract still works when the full-article API fails.
+        }
       }
-      if (texts.length < 5) continue;
-      const label = `来源：Wikipedia ${usedNews ? "Featured + In the News" : "Featured"} · ${title} · ${dateKey}`;
+      if (texts.length < LONG_PASSAGE_MIN_SENTENCES) {
+        const news = (payload?.news || []).map((item) => item.story || "");
+        const combined = selectLongPassageSentences(usableSentences([featured.extract || "", ...news]));
+        if (combined.length > texts.length) {
+          texts = combined;
+          usedNews = true;
+        }
+      }
+      if (texts.length < LONG_PASSAGE_MIN_SENTENCES) continue;
+      const sourceKind = usedFullArticle ? "Featured 全文" : usedNews ? "Featured + In the News" : "Featured";
+      const label = `来源：Wikipedia ${sourceKind} · ${title} · ${dateKey}`;
       const sourceUrl = featured.content_urls?.desktop?.page || featured.content_urls?.mobile?.page || `https://en.wikipedia.org/wiki/${encodeURIComponent(title.replace(/\s+/g, "_"))}`;
       return normalizeDictationArticle(
         { title, sentences: texts.map((text) => ({ text })) },
@@ -578,13 +536,14 @@ export async function fetchSpaceflightScienceArticle({ rotation = 0, excludeIds 
       const item = results[(rotation + attempt) % results.length];
       const id = `spaceflight-${item.id}`;
       if (excludeIds.includes(id)) continue;
-      let texts = usableSentences(item.summary || "");
+      let texts = selectLongPassageSentences(usableSentences(item.summary || ""));
       let usedWiki = "";
-      if (texts.length < 5) {
+      const shortOnWords = countWords(texts.join(" ")) < LONG_PASSAGE_TARGET_MIN_WORDS;
+      if (texts.length < LONG_PASSAGE_MIN_SENTENCES || shortOnWords) {
         const topic = SCIENCE_TOPICS[rotation % SCIENCE_TOPICS.length];
         try {
           const summary = await fetchJson(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(topic)}`, { timeout: 8000 });
-          const combined = usableSentences([item.summary || "", summary.extract || ""]);
+          const combined = selectLongPassageSentences(usableSentences([item.summary || "", summary.extract || ""]));
           if (combined.length > texts.length) {
             texts = combined;
             usedWiki = topic;
@@ -593,7 +552,7 @@ export async function fetchSpaceflightScienceArticle({ rotation = 0, excludeIds 
           // A short Spaceflight summary stays usable if Wikipedia is unavailable.
         }
       }
-      if (texts.length < 5) continue;
+      if (texts.length < LONG_PASSAGE_MIN_SENTENCES) continue;
       const date = cleanText(String(item.published_at || "").slice(0, 10));
       const label = `来源：Spaceflight News · ${cleanText(item.news_site || "NASA")}${date ? ` · ${date}` : ""}${usedWiki ? ` + Wikipedia · ${usedWiki}` : ""}`;
       return normalizeDictationArticle(
@@ -711,30 +670,47 @@ export async function enrichCustomArticle(article, { apiKey, difficulty = "B2" }
   return annotateRealArticle(article, { apiKey, difficulty });
 }
 
-export async function loadRealArticle({ apiKey = "", topic = "news", difficulty = "B2", rotation = 0, excludeIds = [] } = {}) {
+export function sliceArticleLength(article, lengthMode = "long") {
+  if (!article) return null;
+  const full = Array.isArray(article.fullSentences) && article.fullSentences.length
+    ? article.fullSentences
+    : article.sentences;
+  const limit = lengthMode === "short" ? SHORT_WARMUP_SENTENCES : LONG_PASSAGE_MAX_SENTENCES;
+  return {
+    ...article,
+    sentences: full.slice(0, limit),
+    fullSentences: full.slice(),
+    fullSentenceCount: full.length,
+    lengthMode,
+  };
+}
+
+export async function loadRealArticle({ apiKey = "", topic = "news", difficulty = "B2", rotation = 0, excludeIds = [], lengthMode = "long" } = {}) {
   let article = null;
   let notice = "";
   if (topic === "news") {
     try {
       article = await fetchWikipediaNewsArticle({ rotation, excludeIds, difficulty });
     } catch {
-      article = createCuratedArticle("news", difficulty, { excludeIds });
+      article = createCuratedArticle("news", difficulty, { excludeIds, lengthMode });
       notice = "Wikipedia 实时抓取暂不可用，已切换到精选真实新闻原文。";
     }
   } else if (topic === "science") {
     try {
       article = await fetchSpaceflightScienceArticle({ rotation, excludeIds, difficulty });
     } catch {
-      article = createCuratedArticle("science", difficulty, { excludeIds });
+      article = createCuratedArticle("science", difficulty, { excludeIds, lengthMode });
       notice = "Spaceflight News 实时抓取暂不可用，已切换到精选真实科普原文。";
     }
   } else {
-    article = createCuratedArticle(topic, difficulty, { excludeIds });
+    article = createCuratedArticle(topic, difficulty, { excludeIds, lengthMode });
   }
   if (!article) {
-    article = createCuratedArticle(topic, difficulty, { excludeIds });
+    article = createCuratedArticle(topic, difficulty, { excludeIds, lengthMode });
     notice = notice || "已切换到精选真实原文。";
   }
+  article = sliceArticleLength(article, lengthMode);
+  if (!article) throw new Error("暂时没有可用原文");
   const key = String(apiKey || "").trim();
   if (key) {
     const annotated = await annotateRealArticle(article, { apiKey: key, difficulty });
@@ -946,9 +922,59 @@ export function dictationFavoriteCard(article, sentence, index) {
   };
 }
 
-export function progressCount(progress) {
+// Split a passage into 5-sentence pre-synthesis runs. A 14-sentence long
+// passage becomes 3 runs (5 + 5 + 4); each run is rendered as one continuous
+// TTS turn so the joined buffer still sounds like a single broadcast.
+export function passageSegments(sentences, { sentencesPerSegment = PASSAGE_SEGMENT_SENTENCES } = {}) {
+  const list = (Array.isArray(sentences) ? sentences : [])
+    .map((sentence) => cleanText(typeof sentence === "string" ? sentence : sentence?.text))
+    .filter(Boolean);
+  const size = Math.max(1, Math.floor(Number(sentencesPerSegment) || PASSAGE_SEGMENT_SENTENCES));
+  const groups = [];
+  for (let start = 0; start < list.length; start += size) {
+    const items = list.slice(start, start + size);
+    groups.push({
+      index: groups.length,
+      start,
+      end: start + items.length - 1,
+      sentences: items,
+      text: items.join(" "),
+    });
+  }
+  return groups;
+}
+
+export function joinPassageSegments(chunks, {
+  sampleRate = 24000,
+  gapSeconds = PASSAGE_SEGMENT_BREATH_SECONDS,
+} = {}) {
+  return joinAudioSamplesWithGaps(chunks, { sampleRate, gapSeconds });
+}
+
+export function completedArticleCount(progress) {
   const completed = Array.isArray(progress?.completed) ? progress.completed : [];
-  return Math.min(TEN_ARTICLE_GOAL, new Set(completed.map((entry) => entry.id).filter(Boolean)).size);
+  return new Set(completed.map((entry) => entry.id).filter(Boolean)).size;
+}
+
+// Ten-article challenge without the old hard ceiling: every 10 completed
+// passages start a new round while the badge row still lights the current one.
+export function challengeProgress(progress, {
+  goal = TEN_ARTICLE_GOAL,
+  libraryTotal = CORPUS_LIBRARY_SIZE,
+} = {}) {
+  const safeGoal = Math.max(1, Math.floor(Number(goal) || TEN_ARTICLE_GOAL));
+  const total = Math.min(Math.max(0, Math.floor(Number(libraryTotal) || CORPUS_LIBRARY_SIZE)), completedArticleCount(progress));
+  return {
+    round: Math.floor(total / safeGoal) + 1,
+    inRound: total % safeGoal,
+    total,
+    goal: safeGoal,
+    libraryTotal,
+  };
+}
+
+export function progressCount(progress) {
+  return completedArticleCount(progress);
 }
 
 export function addCompletionToProgress(progress, entry) {
