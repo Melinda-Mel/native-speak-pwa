@@ -951,6 +951,184 @@ export function joinPassageSegments(chunks, {
   return joinAudioSamplesWithGaps(chunks, { sampleRate, gapSeconds });
 }
 
+// Streaming Step 1 playback: start audio after roughly 0.3s of the first
+// segment is buffered, then append every later PCM chunk onto one Web Audio
+// timeline while the remaining segments keep synthesising in the background.
+export const STREAM_FIRST_CHUNK_SECONDS = 0.3;
+export const STREAM_SEGMENT_GAP_SECONDS = 0.3;
+export const STREAM_LEAD_SECONDS = 0.12;
+export const STREAM_RESYNC_LEAD_SECONDS = 0.02;
+
+function concatSamples(parts) {
+  const total = (Array.isArray(parts) ? parts : []).reduce((sum, part) => sum + (part?.length || 0), 0);
+  const merged = new Float32Array(total);
+  let offset = 0;
+  for (const part of Array.isArray(parts) ? parts : []) {
+    if (!part?.length) continue;
+    merged.set(part, offset);
+    offset += part.length;
+  }
+  return merged;
+}
+
+// Dependency-injected streamer so the relay rules stay unit-testable without a
+// browser: synthesizeSegment supplies PCM through onChunk/onTurnComplete and
+// scheduleChunk receives the exact AudioContext start time for every chunk.
+export function createPassageStreamer({
+  segments = [],
+  sampleRate = 24000,
+  rate = 1,
+  leadSeconds = STREAM_LEAD_SECONDS,
+  firstChunkSeconds = STREAM_FIRST_CHUNK_SECONDS,
+  segmentGapSeconds = STREAM_SEGMENT_GAP_SECONDS,
+  getNow = () => 0,
+  synthesizeSegment,
+  scheduleChunk,
+  onStarted,
+  onSegmentComplete,
+  onComplete,
+  onError,
+} = {}) {
+  const list = (Array.isArray(segments) ? segments : []).filter((segment) => segment && segment.text);
+  const safeRate = Math.max(0.25, Number(rate) || 1);
+  const firstChunkSamples = Math.max(1, Math.round(firstChunkSeconds * sampleRate));
+  const segmentChunks = list.map(() => []);
+  let pending = [];
+  let pendingSamples = 0;
+  let started = false;
+  let stopped = false;
+  let finished = false;
+  let nextStartTime = 0;
+  let currentSegment = -1;
+  let activeCancel = null;
+  let activeResolve = null;
+  const gapApplied = new Set();
+
+  function now() {
+    const value = Number(getNow());
+    return Number.isFinite(value) ? value : 0;
+  }
+
+  function flush(force = false) {
+    if (stopped || !pending.length) return false;
+    if (!started) {
+      if (!force && pendingSamples < firstChunkSamples) return false;
+      started = true;
+      nextStartTime = now() + Math.max(0, Number(leadSeconds) || 0);
+      onStarted?.({ at: nextStartTime, segmentIndex: currentSegment });
+    }
+    let scheduled = 0;
+    for (const samples of pending) {
+      if (!samples?.length) continue;
+      if (currentSegment > 0 && !gapApplied.has(currentSegment)) {
+        gapApplied.add(currentSegment);
+        nextStartTime = Math.max(nextStartTime, now() + STREAM_RESYNC_LEAD_SECONDS) + Math.max(0, segmentGapSeconds);
+      }
+      const duration = samples.length / sampleRate / safeRate;
+      const startAt = Math.max(nextStartTime, now() + STREAM_RESYNC_LEAD_SECONDS);
+      scheduleChunk?.({ samples, startAt, rate: safeRate, duration, segmentIndex: currentSegment });
+      nextStartTime = startAt + duration;
+      scheduled += 1;
+    }
+    pending = [];
+    pendingSamples = 0;
+    return scheduled > 0;
+  }
+
+  function runSegment(index) {
+    return new Promise((resolve, reject) => {
+      currentSegment = index;
+      let settled = false;
+      const settle = (error) => {
+        if (settled) return;
+        settled = true;
+        activeResolve = null;
+        activeCancel = null;
+        if (error) reject(error);
+        else resolve();
+      };
+      activeResolve = () => settle(null);
+      if (stopped) {
+        settle(null);
+        return;
+      }
+      const handle = synthesizeSegment?.({
+        segment: list[index],
+        index,
+        onChunk(samples) {
+          if (stopped || settled || !samples?.length) return;
+          segmentChunks[index].push(samples);
+          pending.push(samples);
+          pendingSamples += samples.length;
+          flush(false);
+        },
+        onTurnComplete() {
+          if (stopped || settled) {
+            settle(null);
+            return;
+          }
+          flush(true);
+          onSegmentComplete?.({ index, segment: list[index] });
+          settle(null);
+        },
+        onError(error) {
+          if (stopped) {
+            settle(null);
+            return;
+          }
+          settle(error || new Error("分段原声中断"));
+        },
+      });
+      activeCancel = typeof handle?.cancel === "function" ? () => handle.cancel() : null;
+      if (stopped) activeCancel?.();
+    });
+  }
+
+  async function run() {
+    try {
+      for (let index = 0; index < list.length; index += 1) {
+        if (stopped) return null;
+        await runSegment(index);
+      }
+      if (stopped) return null;
+      finished = true;
+      flush(true);
+      const segmentBuffers = segmentChunks.map(concatSamples);
+      const samples = joinAudioSamplesWithGaps(segmentBuffers, { sampleRate, gapSeconds: segmentGapSeconds });
+      onComplete?.({ samples, segmentBuffers, totalSamples: samples.length, totalDuration: samples.length / sampleRate });
+      return samples;
+    } catch (error) {
+      if (!stopped) onError?.(error);
+      return null;
+    } finally {
+      activeCancel = null;
+    }
+  }
+
+  return {
+    start: run,
+    stop() {
+      if (stopped) return;
+      stopped = true;
+      pending = [];
+      pendingSamples = 0;
+      const cancel = activeCancel;
+      activeCancel = null;
+      cancel?.();
+      const resolve = activeResolve;
+      activeResolve = null;
+      resolve?.();
+    },
+    isStarted: () => started,
+    isStopped: () => stopped,
+    isFinished: () => finished,
+    getReceivedSamples() {
+      return joinAudioSamplesWithGaps(segmentChunks.map(concatSamples), { sampleRate, gapSeconds: segmentGapSeconds });
+    },
+    getNextStartTime: () => nextStartTime,
+  };
+}
+
 export function completedArticleCount(progress) {
   const completed = Array.isArray(progress?.completed) ? progress.completed : [];
   return new Set(completed.map((entry) => entry.id).filter(Boolean)).size;

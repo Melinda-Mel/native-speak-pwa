@@ -12,6 +12,7 @@ import {
   createCorpusArticle,
   createCuratedArticle,
   createCustomArticle,
+  createPassageStreamer,
   CURATED_LIBRARY,
   dictationPassageCacheKey,
   DICTATION_TOPICS,
@@ -29,6 +30,8 @@ import {
   scoreDelta,
   scoreShadowingRecording,
   selectLongPassageSentences,
+  STREAM_FIRST_CHUNK_SECONDS,
+  STREAM_SEGMENT_GAP_SECONDS,
   SHORT_WARMUP_SENTENCES,
   sliceArticleLength,
   splitIntoSentences,
@@ -543,4 +546,168 @@ test("draft storage clamps indexes and keeps only the newest drafts", () => {
   assert.equal(draft.index, article.sentences.length - 1);
   assert.deepEqual(draft.answers, { 0: "inside" });
   assert.deepEqual(draft.results, {});
+});
+
+test("streaming Step 1 starts playback from the first buffered chunk without waiting for later segments", async () => {
+  const events = [];
+  const adapters = [];
+  let now = 0;
+  const streamer = createPassageStreamer({
+    segments: [
+      { index: 0, text: "Segment one." },
+      { index: 1, text: "Segment two." },
+      { index: 2, text: "Segment three." },
+    ],
+    sampleRate: 1000,
+    rate: 1,
+    leadSeconds: 0.1,
+    firstChunkSeconds: STREAM_FIRST_CHUNK_SECONDS,
+    segmentGapSeconds: STREAM_SEGMENT_GAP_SECONDS,
+    getNow: () => now,
+    synthesizeSegment: ({ index, onChunk, onTurnComplete, onError }) => {
+      events.push(`synth-${index}@${now}`);
+      adapters.push({ index, onChunk, onTurnComplete, onError });
+      return { cancel: () => events.push(`cancel-${index}`) };
+    },
+    scheduleChunk: ({ startAt, samples, segmentIndex }) => {
+      events.push({ startAt, seconds: samples.length / 1000, segmentIndex });
+    },
+    onStarted: () => events.push("started"),
+  });
+  const run = streamer.start();
+  assert.equal(adapters.length, 1);
+  assert.equal(events.some((event) => event === "started"), false);
+
+  // Below the 0.3s anti-jitter threshold, nothing plays yet.
+  adapters[0].onChunk(new Float32Array(200));
+  assert.equal(events.some((event) => event === "started"), false);
+  assert.equal(adapters.length, 1);
+
+  // Reaching 0.3s starts audio immediately, while segments 2 and 3 have not
+  // even been requested yet.
+  adapters[0].onChunk(new Float32Array(150));
+  const firstSchedule = events.find((event) => typeof event === "object");
+  assert.ok(firstSchedule);
+  assert.equal(firstSchedule.startAt, 0.1);
+  assert.equal(firstSchedule.segmentIndex, 0);
+  assert.ok(events.includes("started"));
+  assert.equal(adapters.length, 1);
+  assert.equal(events.filter((event) => typeof event === "string" && event.startsWith("synth-")).length, 1);
+  const firstSegmentEnd = streamer.getNextStartTime();
+
+  // Segment 1's turnComplete kicks off segment 2 in the background while the
+  // first chunk is still far from finished.
+  now = 0.02;
+  adapters[0].onTurnComplete();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(adapters.length, 2);
+  assert.ok(events.includes("synth-1@0.02"));
+
+  adapters[1].onChunk(new Float32Array(400));
+  const relaySchedule = events.filter((event) => typeof event === "object").at(-1);
+  assert.ok(Math.abs((relaySchedule.startAt - firstSegmentEnd) - STREAM_SEGMENT_GAP_SECONDS) < 1e-9);
+
+  adapters[1].onTurnComplete();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(adapters.length, 3);
+  adapters[2].onChunk(new Float32Array(250));
+  adapters[2].onTurnComplete();
+  await run;
+  assert.equal(streamer.isFinished(), true);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+});
+
+test("completed stream fills the full-passage cache so a replay opens no new segment connections", async () => {
+  const segments = [
+    { index: 0, text: "Segment one." },
+    { index: 1, text: "Segment two." },
+    { index: 2, text: "Segment three." },
+  ];
+  const cache = new Map();
+  let connections = 0;
+  const streamer = createPassageStreamer({
+    segments,
+    sampleRate: 1000,
+    rate: 1,
+    leadSeconds: 0.1,
+    segmentGapSeconds: 0.3,
+    getNow: () => 0,
+    synthesizeSegment: ({ index, onChunk, onTurnComplete }) => {
+      connections += 1;
+      onChunk(new Float32Array(400));
+      onTurnComplete();
+      return { cancel() {} };
+    },
+    scheduleChunk: () => {},
+    onComplete: ({ samples }) => cache.set("passage::voice", samples),
+  });
+  await streamer.start();
+  assert.equal(connections, 3);
+  assert.equal(streamer.isFinished(), true);
+  const cached = cache.get("passage::voice");
+  assert.ok(cached);
+  assert.equal(cached.length, 400 * 3 + 300 * 2);
+
+  function replay() {
+    if (cache.has("passage::voice")) return cache.get("passage::voice");
+    connections += 3;
+    return null;
+  }
+  assert.equal(replay(), cached);
+  assert.equal(connections, 3);
+  assert.equal(streamer.getReceivedSamples().length, cached.length);
+});
+
+test("stopping a streaming passage cancels in-flight synthesis and ignores late chunks", async () => {
+  const events = [];
+  let adapter = null;
+  const streamer = createPassageStreamer({
+    segments: [{ index: 0, text: "Segment one." }, { index: 1, text: "Segment two." }],
+    sampleRate: 1000,
+    getNow: () => 0,
+    synthesizeSegment: ({ index, onChunk, onTurnComplete }) => {
+      adapter = { index, onChunk, onTurnComplete };
+      return { cancel: () => events.push(`cancel-${index}`) };
+    },
+    scheduleChunk: ({ samples, segmentIndex }) => events.push(`schedule-${segmentIndex}-${samples.length}`),
+    onStarted: () => events.push("started"),
+  });
+  const run = streamer.start();
+  adapter.onChunk(new Float32Array(400));
+  assert.ok(events.includes("started"));
+  streamer.stop();
+  assert.equal(streamer.isStopped(), true);
+  assert.ok(events.includes("cancel-0"));
+  const scheduledBefore = events.filter((event) => String(event).startsWith("schedule-")).length;
+  adapter.onChunk(new Float32Array(400));
+  adapter.onTurnComplete();
+  await run;
+  const scheduledAfter = events.filter((event) => String(event).startsWith("schedule-")).length;
+  assert.equal(scheduledAfter, scheduledBefore);
+  assert.equal(streamer.isFinished(), false);
+});
+
+test("streaming schedule applies the selected playback rate to every chunk", async () => {
+  const scheduled = [];
+  const streamer = createPassageStreamer({
+    segments: [{ index: 0, text: "Segment one." }, { index: 1, text: "Segment two." }],
+    sampleRate: 1000,
+    rate: 2,
+    leadSeconds: 0,
+    firstChunkSeconds: 0.1,
+    segmentGapSeconds: 0.3,
+    getNow: () => 0,
+    synthesizeSegment: ({ onChunk, onTurnComplete }) => {
+      onChunk(new Float32Array(400));
+      onTurnComplete();
+      return { cancel() {} };
+    },
+    scheduleChunk: ({ startAt, duration, rate }) => scheduled.push({ startAt, duration, rate }),
+  });
+  await streamer.start();
+  assert.equal(scheduled.length, 2);
+  assert.deepEqual(scheduled.map((item) => item.rate), [2, 2]);
+  assert.deepEqual(scheduled.map((item) => item.duration), [0.2, 0.2]);
+  assert.ok(Math.abs(scheduled[0].startAt - 0.02) < 1e-9);
+  assert.ok(Math.abs(scheduled[1].startAt - 0.52) < 1e-9);
 });
