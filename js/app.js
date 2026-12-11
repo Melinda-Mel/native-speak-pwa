@@ -13,6 +13,8 @@ import {
   getZhipuApiKey,
   importApiKeys,
   isFavorite,
+  isKeyVerified,
+  markKeyVerified,
   saveActivePersonaId,
   saveApiKey,
   savePreferences,
@@ -106,7 +108,7 @@ function importKeysFromSetupHash() {
     showToast("同步链接里没有可用的 Key，请在设置页手动填写。", 6000);
     return null;
   }
-  showToast("已自动载入本机密钥，后续无需再输入", 6000);
+  showToast("已自动载入并保存本机密钥，已就绪，可直接开始。", 6000);
   return { ...applied, hasGemini: Boolean(geminiKey), hasZhipu: Boolean(zhipuKey) };
 }
 
@@ -458,8 +460,67 @@ function renderPreferenceControls() {
   `).join("");
 }
 
+function connectionStatusText(kind) {
+  const hasKey = kind === "gemini" ? Boolean(getApiKey()) : Boolean(getZhipuApiKey());
+  if (!hasKey) return "";
+  const verified = isKeyVerified(kind);
+  if (kind === "gemini") {
+    return verified
+      ? "已连接 · 本机已验证，可直接开始实时通话。"
+      : "已就绪 · Key 已保存在本机，可直接开始实时通话；测试连接仅用于排障。";
+  }
+  return verified
+    ? "已连接 · 本机已验证，自动生图可直接使用。"
+    : "已就绪 · Key 已保存在本机，自动生图可直接使用；测试连接仅用于排障。";
+}
+
+function renderConnectionStatus() {
+  const geminiKey = getApiKey();
+  const zhipuKey = getZhipuApiKey();
+  const geminiResult = $("#connection-result");
+  if (geminiResult) {
+    const text = connectionStatusText("gemini");
+    geminiResult.classList.remove("ready", "success", "error");
+    if (text) {
+      geminiResult.textContent = text;
+      geminiResult.classList.add(isKeyVerified("gemini") ? "success" : "ready");
+      geminiResult.hidden = false;
+    } else {
+      geminiResult.textContent = "";
+      geminiResult.hidden = true;
+    }
+  }
+  const zhipuResult = $("#zhipu-result");
+  if (zhipuResult) {
+    const text = connectionStatusText("zhipu");
+    zhipuResult.classList.remove("ready", "success", "error");
+    if (text) {
+      zhipuResult.textContent = text;
+      zhipuResult.classList.add(isKeyVerified("zhipu") ? "success" : "ready");
+      zhipuResult.hidden = false;
+    } else {
+      zhipuResult.textContent = "";
+      zhipuResult.hidden = true;
+    }
+  }
+  const homeStatus = $("#home-key-status");
+  const homeText = $("#home-key-status-text");
+  if (!homeStatus || !homeText) return;
+  if (!geminiKey && !zhipuKey) {
+    homeStatus.hidden = true;
+    return;
+  }
+  const pieces = [];
+  if (geminiKey) pieces.push(isKeyVerified("gemini") ? "Gemini 已连接" : "Gemini 已就绪");
+  if (zhipuKey) pieces.push(isKeyVerified("zhipu") ? "智谱生图已连接" : "智谱生图已就绪");
+  homeText.textContent = `${pieces.join(" · ")}${geminiKey ? " · 可直接开始实时通话" : " · 自动生图可用"}`;
+  homeStatus.classList.toggle("is-verified", isKeyVerified("gemini") || isKeyVerified("zhipu"));
+  homeStatus.hidden = false;
+}
+
 function renderKeyState() {
   $("#key-banner").hidden = Boolean(getApiKey());
+  renderConnectionStatus();
 }
 
 function setTopicLoading(loading) {
@@ -962,6 +1023,7 @@ function fillSettings() {
   $("#voice-select").value = state.preferences.voice;
   $("#recording-toggle").checked = state.preferences.saveRecording;
   updatePersonaVoiceNote();
+  renderConnectionStatus();
 }
 
 function updatePersonaVoiceNote() {
@@ -1789,12 +1851,26 @@ function toggleCoach() {
 async function handleConnectionTest() {
   const button = $("#test-connection");
   const result = $("#connection-result");
+  const testKey = $("#api-key-input").value.trim() || getApiKey();
   button.disabled = true;
   button.textContent = "正在连接…";
   result.hidden = true;
-  const response = await testConnection($("#api-key-input").value);
+  const response = await testConnection(testKey);
   button.disabled = false;
   button.textContent = "测试连接";
+  if (response.ok && testKey) {
+    if (saveApiKey(testKey)) {
+      markKeyVerified("gemini");
+      $("#api-key-input").value = getApiKey();
+      renderKeyState();
+      void loadTopic({ force: true });
+    } else {
+      result.textContent = "连接成功，但浏览器阻止保存 Key，请检查隐私设置后重试。";
+      result.className = "connection-result error";
+      result.hidden = false;
+    }
+    return;
+  }
   result.textContent = response.message;
   result.className = `connection-result ${response.ok ? "success" : "error"}`;
   result.hidden = false;
@@ -1816,6 +1892,19 @@ async function handleZhipuConnectionTest() {
   const response = await testImageConnection(apiKey);
   button.disabled = false;
   button.textContent = "测试生图连接";
+  if (response.ok && apiKey) {
+    if (saveZhipuApiKey(apiKey)) {
+      markKeyVerified("zhipu");
+      $("#zhipu-key-input").value = getZhipuApiKey();
+      renderKeyState();
+      if (state.topic) renderTopic();
+    } else {
+      result.textContent = "连接成功，但浏览器阻止保存 Key，请检查隐私设置后重试。";
+      result.className = "connection-result error";
+      result.hidden = false;
+    }
+    return;
+  }
   result.textContent = response.message;
   result.className = `connection-result ${response.ok ? "success" : "error"}`;
   result.hidden = false;
@@ -2044,7 +2133,8 @@ function bindEvents() {
   });
   $("#save-zhipu-key").addEventListener("click", () => {
     const saved = saveZhipuApiKey($("#zhipu-key-input").value);
-    showToast(saved ? "智谱生图 Key 已保存到当前浏览器。" : "浏览器阻止了本地存储，请检查隐私设置。");
+    renderKeyState();
+    showToast(saved ? "智谱生图 Key 已保存到当前浏览器，可直接使用。" : "浏览器阻止了本地存储，请检查隐私设置。");
     if (saved && state.topic) renderTopic();
   });
   $("#clear-zhipu-key").addEventListener("click", () => {
@@ -2061,7 +2151,7 @@ function bindEvents() {
     $("#zhipu-key-input").value = "";
     state.clearZhipuKeyArmed = false;
     $("#clear-zhipu-key").textContent = "清除 Key";
-    $("#zhipu-result").hidden = true;
+    renderKeyState();
     if (state.topic) renderTopic();
     showToast("智谱生图 Key 已从当前浏览器清除。");
   });

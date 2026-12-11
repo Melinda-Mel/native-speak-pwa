@@ -65,6 +65,7 @@
             <h1 id="home-title">Sound more<br>like <em>you.</em></h1>
             <p class="hero-copy">不背标准答案。把真实想法，说成自然地道的英语。</p>
             <p id="today-date" class="date-line"></p>
+            <p id="home-key-status" class="home-key-status" hidden><span class="home-key-dot" aria-hidden="true"></span><span id="home-key-status-text"></span></p>
 
             <div id="key-banner" class="key-banner" hidden>
               <svg class="icon"><use href="#i-key"/></svg>
@@ -149,7 +150,7 @@
               <input id="api-key-input" name="api-key" type="password" inputmode="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="在 Google AI Studio 中获取">
               <button id="toggle-key" class="icon-button" type="button" aria-label="显示 API Key"><svg class="icon"><use href="#i-eye"/></svg></button>
             </div>
-            <p class="field-note">仅使用浏览器 localStorage（cadence_gemini_api_key）。公共设备上请在使用后清除。</p>
+            <p class="field-note">仅使用浏览器 localStorage（cadence_gemini_api_key）。保存后即为「已就绪」，可直接开始通话，无需重复测试；公共设备上请在使用后清除。</p>
             <div class="settings-actions">
               <button id="save-key" class="primary-button compact" type="submit">保存到本机</button>
               <button id="test-connection" class="secondary-button" type="button">测试连接</button>
@@ -166,7 +167,7 @@
               <input id="zhipu-key-input" name="zhipu-api-key" type="password" inputmode="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="在智谱开放平台 bigmodel.cn 获取">
               <button id="toggle-zhipu-key" class="icon-button" type="button" aria-label="显示智谱 API Key"><svg class="icon"><use href="#i-eye"/></svg></button>
             </div>
-            <p class="field-note">仅保存在浏览器 localStorage（cadence_zhipu_api_key）。填好后，每句预习表达会自动生成一张专属美剧定格画面；同一句话复用本地缓存，刷新不重复生图。</p>
+            <p class="field-note">仅保存在浏览器 localStorage（cadence_zhipu_api_key）。保存后自动为每句预习表达生图，无需重复测试；同一句话复用本地缓存，刷新不重复生图。</p>
             <div class="settings-actions">
               <button id="save-zhipu-key" class="primary-button compact" type="button">保存到本机</button>
               <button id="test-zhipu" class="secondary-button" type="button">测试生图连接</button>

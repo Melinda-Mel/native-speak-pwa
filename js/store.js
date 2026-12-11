@@ -11,6 +11,13 @@ const KEYS = {
   phraseImages: "cadence_phrase_images_v1",
   activePersonaId: "cadence_active_persona_id",
   customPersonas: "cadence_custom_personas_v1",
+  geminiVerified: "cadence_gemini_verified_v1",
+  zhipuVerified: "cadence_zhipu_verified_v1",
+};
+
+const VERIFICATION_KEYS = {
+  gemini: "geminiVerified",
+  zhipu: "zhipuVerified",
 };
 
 // Older records stored plain recasts without a type; normalizing on read keeps
@@ -67,9 +74,11 @@ export function getApiKey() {
 
 export function saveApiKey(value) {
   try {
-    const key = value.trim();
+    const key = String(value || "").trim();
+    const previous = localStorage.getItem(KEYS.apiKey) || "";
     if (key) localStorage.setItem(KEYS.apiKey, key);
     else localStorage.removeItem(KEYS.apiKey);
+    if (previous !== key) clearKeyVerified("gemini");
     return true;
   } catch {
     return false;
@@ -87,8 +96,31 @@ export function getZhipuApiKey() {
 export function saveZhipuApiKey(value) {
   try {
     const key = String(value || "").trim();
+    const previous = localStorage.getItem(KEYS.zhipuApiKey) || "";
     if (key) localStorage.setItem(KEYS.zhipuApiKey, key);
     else localStorage.removeItem(KEYS.zhipuApiKey);
+    if (previous !== key) clearKeyVerified("zhipu");
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function isKeyVerified(kind) {
+  const key = VERIFICATION_KEYS[kind];
+  return key ? read(KEYS[key], false) === true : false;
+}
+
+export function markKeyVerified(kind) {
+  const key = VERIFICATION_KEYS[kind];
+  return key ? write(KEYS[key], true) : false;
+}
+
+export function clearKeyVerified(kind) {
+  const key = VERIFICATION_KEYS[kind];
+  if (!key) return false;
+  try {
+    localStorage.removeItem(KEYS[key]);
     return true;
   } catch {
     return false;

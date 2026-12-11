@@ -16,6 +16,7 @@ import {
   normalizeRecastAnalysis,
 } from "../js/coach-copilot.js";
 import {
+  clearKeyVerified,
   deleteCustomPersona,
   deleteSession,
   getActivePersonaId,
@@ -23,8 +24,12 @@ import {
   getFavorites,
   getSessions,
   isFavorite,
+  isKeyVerified,
+  markKeyVerified,
   saveActivePersonaId,
+  saveApiKey,
   saveSession,
+  saveZhipuApiKey,
   toggleFavorite,
   updateCustomPersona,
   upsertCustomPersona,
@@ -370,4 +375,29 @@ test("system instruction and opening inject the selected persona while protectin
   const opening = buildCoachOpeningInstruction(topic, findPersona("elon", []));
   assert.match(opening, /You are Elon/);
   assert.match(opening, /what did you get up to this weekend/);
+});
+
+test("saved keys stay ready and verified status survives reloads until the key changes", () => {
+  assert.equal(isKeyVerified("gemini"), false);
+  assert.equal(isKeyVerified("zhipu"), false);
+
+  saveApiKey("unit-test-gemini-alpha");
+  markKeyVerified("gemini");
+  assert.equal(isKeyVerified("gemini"), true);
+  saveApiKey("unit-test-gemini-alpha");
+  assert.equal(isKeyVerified("gemini"), true);
+  saveApiKey("unit-test-gemini-beta");
+  assert.equal(isKeyVerified("gemini"), false);
+
+  saveZhipuApiKey("unit-test-zhipu-alpha");
+  markKeyVerified("zhipu");
+  assert.equal(isKeyVerified("zhipu"), true);
+  saveZhipuApiKey("unit-test-zhipu-beta");
+  assert.equal(isKeyVerified("zhipu"), false);
+
+  markKeyVerified("gemini");
+  assert.equal(clearKeyVerified("gemini"), true);
+  assert.equal(isKeyVerified("gemini"), false);
+  saveApiKey("");
+  saveZhipuApiKey("");
 });
