@@ -39,6 +39,7 @@
     <symbol id="i-volume" viewBox="0 0 24 24"><path d="M5 10v4h3l4 4V6L8 10H5Zm11-1a5 5 0 0 1 0 6m2-9a9 9 0 0 1 0 12"/></symbol>
     <symbol id="i-volume-off" viewBox="0 0 24 24"><path d="M5 10v4h3l4 4V6L8 10H5Zm11-1 5 6m0-6-5 6"/></symbol>
     <symbol id="i-back" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></symbol>
+    <symbol id="i-camera" viewBox="0 0 24 24"><path d="M4 8h3l1.5-2h7L17 8h3v11H4V8Z"/><circle cx="12" cy="13" r="3.5"/></symbol>
   </svg>
 
   <div id="app-shell">
@@ -123,7 +124,7 @@
       <section id="view-settings" class="view settings-view" hidden aria-labelledby="settings-title">
         <div class="page-heading">
           <h1 id="settings-title">让 Cadence 听你说话。</h1>
-          <p>连接你自己的 Gemini 账号。Key 只保存在当前浏览器，不会写入代码或上传到我们的服务器。</p>
+          <p>连接你自己的 Gemini 与智谱账号。Key 只保存在当前浏览器，不会写入代码或上传到我们的服务器。</p>
         </div>
 
         <form id="settings-form" class="settings-form">
@@ -141,6 +142,23 @@
               <button id="clear-key" class="text-button danger-text" type="button">清除 Key</button>
             </div>
             <p id="connection-result" class="connection-result" role="status" hidden></p>
+          </section>
+
+          <section class="settings-section" aria-labelledby="zhipu-heading">
+            <div class="settings-section-heading"><svg class="icon"><use href="#i-camera"/></svg><h2 id="zhipu-heading">情境生图 API Key</h2></div>
+            <p class="settings-free-badge">智谱 CogView-3-Flash · 免费</p>
+            <label for="zhipu-key-input">粘贴你的智谱 Key</label>
+            <div class="key-input-row">
+              <input id="zhipu-key-input" name="zhipu-api-key" type="password" inputmode="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="在智谱开放平台 bigmodel.cn 获取">
+              <button id="toggle-zhipu-key" class="icon-button" type="button" aria-label="显示智谱 API Key"><svg class="icon"><use href="#i-eye"/></svg></button>
+            </div>
+            <p class="field-note">仅保存在浏览器 localStorage（cadence_zhipu_api_key）。填好后，每句预习表达会自动生成一张专属美剧定格画面；同一句话复用本地缓存，刷新不重复生图。</p>
+            <div class="settings-actions">
+              <button id="save-zhipu-key" class="primary-button compact" type="button">保存到本机</button>
+              <button id="test-zhipu" class="secondary-button" type="button">测试生图连接</button>
+              <button id="clear-zhipu-key" class="text-button danger-text" type="button">清除 Key</button>
+            </div>
+            <p id="zhipu-result" class="connection-result" role="status" hidden></p>
           </section>
 
           <section class="settings-section" aria-labelledby="live-heading">
@@ -166,7 +184,7 @@
 
         <section class="settings-section privacy-section" aria-labelledby="privacy-heading">
           <h2 id="privacy-heading">数据与隐私</h2>
-          <p>话题和语音请求直接从此设备发往 Google Gemini，不经过 Cadence 中转。复盘本、收藏与录音均仅存于 localStorage。清除学习记录不会影响 API Key 与偏好。</p>
+          <p>话题和语音请求直接从此设备发往 Google Gemini，生图提示词直接发往智谱 CogView，均不经过 Cadence 中转。复盘本、收藏、录音与生图 URL 缓存均仅存于 localStorage。清除学习记录不会影响 API Key 与偏好。</p>
           <button id="clear-learning-data" class="secondary-button danger-outline" type="button"><svg class="icon"><use href="#i-trash"/></svg>清除全部学习记录</button>
         </section>
       </section>

@@ -428,6 +428,7 @@ function normalizeTopic(raw, source = "gemini") {
     nuanceTip: String(phrase.nuanceTip || "").trim(),
     example: String(phrase.example || "").trim(),
     sceneId: typeof phrase.sceneId === "string" ? phrase.sceneId.trim() : "",
+    visualPrompt: typeof phrase.visualPrompt === "string" ? phrase.visualPrompt.trim() : "",
   })).filter((phrase) => phrase.english && phrase.meaningZh && phrase.nuanceTip && phrase.example);
   const normalized = {
     topicTitle: String(raw.topicTitle || "").trim(),
@@ -474,8 +475,9 @@ const TOPIC_RESPONSE_SCHEMA = {
           nuanceTip: { type: "string" },
           example: { type: "string" },
           sceneId: { type: "string", enum: ILLUSTRATION_SCENE_IDS },
+          visualPrompt: { type: "string" },
         },
-        required: ["id", "english", "meaningZh", "nuanceTip", "example", "sceneId"],
+        required: ["id", "english", "meaningZh", "nuanceTip", "example", "sceneId", "visualPrompt"],
       },
     },
   },
@@ -497,7 +499,9 @@ ${ILLUSTRATION_CATALOG}
 
 Choose exactly one sceneId from the catalog for every phrase. Spread the choices across the deck and never reuse a sceneId within the same deck; there are 14 illustrations for at most 8 phrases.
 
-Return only JSON with exactly this shape: {"topicTitle":"short engaging English title","topicPrompt":"one or two Simplified Chinese sentences inviting a personal conversation","coachOpening":"one warm English opening turn with one question","phrases":[{"id":"phrase-1","english":"natural reusable expression","meaningZh":"concise Simplified Chinese meaning","nuanceTip":"short Simplified Chinese nuance or usage tip","example":"natural English example sentence","sceneId":"one id from the illustration catalog"}]}.
+For every phrase also write visualPrompt: one vivid English sentence describing a cinematic 35mm American TV drama film still that makes the expression instantly understandable. Show a specific person, their facial expression and body language, a concrete real-life setting, and one storytelling action or prop. Keep it photorealistic, emotionally honest and self-contained. Never mention text, subtitles, captions, watermarks, logos or written words in the scene.
+
+Return only JSON with exactly this shape: {"topicTitle":"short engaging English title","topicPrompt":"one or two Simplified Chinese sentences inviting a personal conversation","coachOpening":"one warm English opening turn with one question","phrases":[{"id":"phrase-1","english":"natural reusable expression","meaningZh":"concise Simplified Chinese meaning","nuanceTip":"short Simplified Chinese nuance or usage tip","example":"natural English example sentence","sceneId":"one id from the illustration catalog","visualPrompt":"one cinematic English scene sentence with a specific person, expression, setting and action, no text in frame"}]}.
 Provide 6 to 8 phrases. Avoid textbook clichés unless they are genuinely common. Do not include pronunciation guides, scoring, markdown, or extra fields.`;
   const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(apiKey)}`;
   const response = await fetchWithTimeout(url, {

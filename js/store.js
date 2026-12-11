@@ -1,10 +1,15 @@
 const KEYS = {
   apiKey: "cadence_gemini_api_key",
+  zhipuApiKey: "cadence_zhipu_api_key",
   preferences: "cadence_preferences",
   dailyTopic: "cadence_daily_topic",
   sessions: "cadence_sessions",
   favorites: "cadence_favorites",
+  phraseImages: "cadence_phrase_images_v1",
 };
+
+export const PHRASE_IMAGE_CACHE_LIMIT = 60;
+const PHRASE_IMAGE_CACHE_VERSION = 1;
 
 export const DEFAULT_PREFERENCES = {
   difficulty: "B2",
@@ -45,6 +50,94 @@ export function saveApiKey(value) {
     const key = value.trim();
     if (key) localStorage.setItem(KEYS.apiKey, key);
     else localStorage.removeItem(KEYS.apiKey);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function getZhipuApiKey() {
+  try {
+    return localStorage.getItem(KEYS.zhipuApiKey) || "";
+  } catch {
+    return "";
+  }
+}
+
+export function saveZhipuApiKey(value) {
+  try {
+    const key = String(value || "").trim();
+    if (key) localStorage.setItem(KEYS.zhipuApiKey, key);
+    else localStorage.removeItem(KEYS.zhipuApiKey);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function normalizePhraseImageKey(value) {
+  return String(value || "")
+    .toLowerCase()
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function nextPhraseImageUsedAt(images) {
+  let latest = 0;
+  for (const entry of Object.values(images)) {
+    const usedAt = typeof entry === "object" ? entry?.usedAt || 0 : 0;
+    if (usedAt > latest) latest = usedAt;
+  }
+  return Math.max(Date.now(), latest + 1);
+}
+
+function readPhraseImageCache() {
+  const saved = read(KEYS.phraseImages, null);
+  if (!saved || typeof saved !== "object" || Array.isArray(saved)) return {};
+  if (saved.version !== PHRASE_IMAGE_CACHE_VERSION || typeof saved.images !== "object" || !saved.images) {
+    return {};
+  }
+  return saved.images;
+}
+
+export function getCachedPhraseImage(phraseText) {
+  const key = normalizePhraseImageKey(phraseText);
+  if (!key) return "";
+  const images = readPhraseImageCache();
+  const entry = images[key];
+  const url = typeof entry === "string" ? entry : entry?.url;
+  if (typeof url !== "string" || !url) return "";
+  if (typeof entry === "object" && entry) {
+    const now = Date.now();
+    if (!entry.usedAt || now - entry.usedAt > 30000) {
+      images[key] = { ...entry, usedAt: nextPhraseImageUsedAt(images) };
+      write(KEYS.phraseImages, { version: PHRASE_IMAGE_CACHE_VERSION, images });
+    }
+  }
+  return url;
+}
+
+export function getCachedPhraseImageCount() {
+  return Object.keys(readPhraseImageCache()).length;
+}
+
+export function saveCachedPhraseImage(phraseText, url) {
+  const key = normalizePhraseImageKey(phraseText);
+  if (!key || typeof url !== "string" || !url.trim()) return false;
+  const images = readPhraseImageCache();
+  images[key] = { url: url.trim(), usedAt: nextPhraseImageUsedAt(images) };
+  const trimmed = Object.fromEntries(
+    Object.entries(images)
+      .sort((left, right) => (right[1]?.usedAt || 0) - (left[1]?.usedAt || 0))
+      .slice(0, PHRASE_IMAGE_CACHE_LIMIT),
+  );
+  return write(KEYS.phraseImages, { version: PHRASE_IMAGE_CACHE_VERSION, images: trimmed });
+}
+
+export function clearPhraseImageCache() {
+  try {
+    localStorage.removeItem(KEYS.phraseImages);
     return true;
   } catch {
     return false;
