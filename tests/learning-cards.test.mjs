@@ -16,13 +16,28 @@ import {
   normalizeRecastAnalysis,
 } from "../js/coach-copilot.js";
 import {
+  deleteCustomPersona,
   deleteSession,
+  getActivePersonaId,
+  getCustomPersonas,
   getFavorites,
   getSessions,
   isFavorite,
+  saveActivePersonaId,
   saveSession,
   toggleFavorite,
+  updateCustomPersona,
+  upsertCustomPersona,
 } from "../js/store.js";
+import {
+  createCustomPersona,
+  findPersona,
+  normalizeCustomPersona,
+  personaBackground,
+  PRESET_PERSONAS,
+  validatePersonaDraft,
+} from "../js/personas.js";
+import { buildCoachOpeningInstruction, buildSystemInstruction } from "../js/gemini-live.js";
 
 class MemoryStorage {
   constructor() {
@@ -286,4 +301,73 @@ test("deleting a session also removes its gem favorites", () => {
   toggleFavorite(gem, "session-2", "Topic");
   assert.equal(deleteSession("session-2"), true);
   assert.equal(getFavorites().length, 0);
+});
+
+test("three preset coaches carry 3D artwork, accent and recommended voice", () => {
+  assert.equal(PRESET_PERSONAS.length, 3);
+  const byId = Object.fromEntries(PRESET_PERSONAS.map((persona) => [persona.id, persona]));
+  assert.equal(byId.cadence.voice, "Aoede");
+  assert.equal(byId.hermione.voice, "Kore");
+  assert.equal(byId.elon.voice, "Fenrir");
+  assert.equal(byId.hermione.accent, "#9B3B48");
+  assert.equal(byId.elon.accent, "#3B6E9C");
+  for (const persona of PRESET_PERSONAS) {
+    assert.match(persona.avatar, /^images\/personas\/.+-avatar\.jpg$/);
+    assert.match(persona.background, /^images\/personas\/.+-bg\.jpg$/);
+  }
+  assert.equal(findPersona("missing", []).id, "cadence");
+  assert.equal(personaBackground({}), "images/personas/cadence-bg.jpg");
+});
+
+test("custom persona drafts validate and persist with local artwork", () => {
+  assert.equal(validatePersonaDraft({ name: "", persona: "松弛幽默" }).ok, false);
+  assert.equal(validatePersonaDraft({ name: "Mira", persona: "" }).ok, false);
+  const draft = validatePersonaDraft({ name: "  Mira  ", persona: "住在大理的数字游民，松弛幽默", voice: "Kore" });
+  assert.equal(draft.ok, true);
+  assert.equal(draft.value.name, "Mira");
+  assert.equal(draft.value.voice, "Kore");
+
+  const custom = createCustomPersona({ id: "custom-mira", ...draft.value });
+  assert.equal(custom.preset, false);
+  assert.match(custom.accent, /^#[0-9A-F]{6}$/i);
+  assert.equal(upsertCustomPersona(custom).id, "custom-mira");
+  saveActivePersonaId("custom-mira");
+  assert.equal(getActivePersonaId(), "custom-mira");
+  assert.equal(getCustomPersonas().length, 1);
+  assert.equal(findPersona("custom-mira", getCustomPersonas()).name, "Mira");
+
+  const updated = updateCustomPersona("custom-mira", { avatar: "https://example.com/a.jpg", background: "https://example.com/b.jpg" });
+  assert.equal(updated.avatar, "https://example.com/a.jpg");
+  assert.equal(getCustomPersonas()[0].background, "https://example.com/b.jpg");
+  assert.equal(deleteCustomPersona("custom-mira"), true);
+  assert.equal(getCustomPersonas().length, 0);
+
+  const normalized = normalizeCustomPersona({ id: "legacy", name: "Old Coach", persona: "dry humour" });
+  assert.equal(normalized.label, "自定义教练");
+  assert.match(normalized.style, /Old Coach/);
+});
+
+test("system instruction and opening inject the selected persona while protecting recast quality", () => {
+  const topic = {
+    topicTitle: "Small talk at a café",
+    topicPrompt: "Talk about your weekend.",
+    coachOpening: "So, what did you get up to this weekend?",
+    phrases: [{ id: "p1", english: "That sounds like a plan.", meaningZh: "听起来不错" }],
+  };
+  const preferences = { difficulty: "B2", scenario: "daily" };
+  const hermione = findPersona("hermione", []);
+  const instruction = buildSystemInstruction(topic, preferences, hermione);
+  assert.match(instruction, /You are Hermione/);
+  assert.match(instruction, /Honestly/);
+  assert.match(instruction, /high-density/i);
+  assert.match(instruction, /modern, real, everyday spoken English/);
+  assert.match(instruction, /log_recast/);
+  assert.match(instruction, /Small talk at a café/);
+
+  const defaultInstruction = buildSystemInstruction(topic, preferences);
+  assert.match(defaultInstruction, /You are Cadence/);
+
+  const opening = buildCoachOpeningInstruction(topic, findPersona("elon", []));
+  assert.match(opening, /You are Elon/);
+  assert.match(opening, /what did you get up to this weekend/);
 });

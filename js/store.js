@@ -1,4 +1,5 @@
 import { cardType } from "./learning-cards.js";
+import { CUSTOM_PERSONA_LIMIT, normalizeCustomPersona } from "./personas.js";
 
 const KEYS = {
   apiKey: "cadence_gemini_api_key",
@@ -8,6 +9,8 @@ const KEYS = {
   sessions: "cadence_sessions",
   favorites: "cadence_favorites",
   phraseImages: "cadence_phrase_images_v1",
+  activePersonaId: "cadence_active_persona_id",
+  customPersonas: "cadence_custom_personas_v1",
 };
 
 // Older records stored plain recasts without a type; normalizing on read keeps
@@ -174,6 +177,52 @@ export function getPreferences() {
 
 export function savePreferences(preferences) {
   return write(KEYS.preferences, { ...getPreferences(), ...preferences });
+}
+
+export function getActivePersonaId() {
+  const saved = read(KEYS.activePersonaId, "");
+  return typeof saved === "string" ? saved : "";
+}
+
+export function saveActivePersonaId(personaId) {
+  return write(KEYS.activePersonaId, String(personaId || ""));
+}
+
+export function getCustomPersonas() {
+  const saved = read(KEYS.customPersonas, []);
+  return Array.isArray(saved) ? saved.map(normalizeCustomPersona).filter(Boolean) : [];
+}
+
+export function saveCustomPersonas(personas) {
+  const normalized = (Array.isArray(personas) ? personas : []).map(normalizeCustomPersona).filter(Boolean).slice(0, CUSTOM_PERSONA_LIMIT);
+  return write(KEYS.customPersonas, normalized);
+}
+
+export function upsertCustomPersona(persona) {
+  const normalized = normalizeCustomPersona(persona);
+  if (!normalized) return null;
+  const personas = getCustomPersonas();
+  const index = personas.findIndex((item) => item.id === normalized.id);
+  if (index >= 0) personas[index] = normalized;
+  else personas.unshift(normalized);
+  return saveCustomPersonas(personas) ? normalized : null;
+}
+
+export function updateCustomPersona(personaId, patch = {}) {
+  const personas = getCustomPersonas();
+  const index = personas.findIndex((item) => item.id === personaId);
+  if (index < 0) return null;
+  const updated = normalizeCustomPersona({ ...personas[index], ...patch });
+  if (!updated) return null;
+  personas[index] = updated;
+  return saveCustomPersonas(personas) ? updated : null;
+}
+
+export function deleteCustomPersona(personaId) {
+  const personas = getCustomPersonas();
+  const remaining = personas.filter((item) => item.id !== personaId);
+  if (remaining.length === personas.length) return false;
+  return saveCustomPersonas(remaining);
 }
 
 export function getDailyTopic() {

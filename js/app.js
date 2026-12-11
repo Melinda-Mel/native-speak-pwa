@@ -1,8 +1,11 @@
 import {
   clearLearningData,
+  deleteCustomPersona,
   deleteSession,
+  getActivePersonaId,
   getApiKey,
   getCachedPhraseImage,
+  getCustomPersonas,
   getDailyTopic,
   getFavorites,
   getPreferences,
@@ -10,11 +13,14 @@ import {
   getZhipuApiKey,
   importApiKeys,
   isFavorite,
+  saveActivePersonaId,
   saveApiKey,
   savePreferences,
   saveSession,
   saveZhipuApiKey,
   toggleFavorite,
+  updateCustomPersona,
+  upsertCustomPersona,
 } from "./store.js";
 import {
   assignPhraseIllustrations,
@@ -25,10 +31,22 @@ import {
   SCENARIOS,
   testConnection,
 } from "./topic-service.js";
-import { GeminiLiveClient, LIVE_MODELS, VOICES } from "./gemini-live.js";
+import { buildCoachOpeningInstruction, GeminiLiveClient, LIVE_MODELS, VOICES } from "./gemini-live.js";
 import { AudioEngine, base64ToFloat32 } from "./audio-engine.js";
-import { generatePhraseSceneImage, queuePhraseSceneImages, testImageConnection } from "./image-service.js";
+import { generatePersonaImages, generatePhraseSceneImage, queuePhraseSceneImages, testImageConnection } from "./image-service.js";
 import { analyzeUserTurnForRecast, extractCoachExpressions } from "./coach-copilot.js";
+import {
+  createCustomPersona,
+  CUSTOM_PERSONA_LIMIT,
+  DEFAULT_PERSONA_ID,
+  findPersona,
+  hexToRgb,
+  personaAvatar,
+  personaBackground,
+  personaInitials,
+  PRESET_PERSONAS,
+  validatePersonaDraft,
+} from "./personas.js";
 import {
   CARD_TYPE_COACH_GEM,
   cardType,
@@ -116,11 +134,20 @@ const PHRASE_STOP_WORDS = new Set([
   "them", "just", "really", "very", "do", "does", "did", "have", "has", "had", "can", "could", "would", "should",
   "will", "shall", "than", "then", "too", "about", "into", "not", "no", "yes",
 ]);
-const VOICE_PREVIEW_GREETING = "Hi, I'm your Cadence coach. It's really nice to meet you.";
+const voicePreviewGreeting = () => {
+  const persona = currentPersona();
+  return `Hi, I'm ${persona.name}, your English coach. It's really nice to meet you.`;
+};
 
 const state = {
   preferences: getPreferences(),
   topic: getDailyTopic(),
+  customPersonas: getCustomPersonas(),
+  activePersonaId: getActivePersonaId() || DEFAULT_PERSONA_ID,
+  personaImageTasks: new Set(),
+  personaDeleteArmed: "",
+  personaDeleteTimer: null,
+  personaDialogReturnFocus: null,
   view: "home",
   reviewTab: "sessions",
   expandedSessions: new Set(),
@@ -165,6 +192,256 @@ function showView(view) {
   if (view === "review") renderReview();
   if (view === "settings") fillSettings();
   window.scrollTo({ top: 0, behavior: "auto" });
+}
+
+function currentPersona() {
+  return findPersona(state.activePersonaId, state.customPersonas);
+}
+
+function applyPersonaTheme(persona = currentPersona()) {
+  const accent = persona?.accent || PRESET_PERSONAS[0].accent;
+  const root = document.documentElement;
+  root.style.setProperty("--persona-accent", accent);
+  root.style.setProperty("--persona-accent-rgb", hexToRgb(accent));
+}
+
+function applyCallPersona(persona = currentPersona()) {
+  applyPersonaTheme(persona);
+  const name = persona?.name || "Cadence";
+  const scene = $("#call-scene-image");
+  const avatar = $("#call-avatar-image");
+  const initial = $("#call-avatar-initial");
+  if (scene) {
+    const background = personaBackground(persona);
+    delete scene.dataset.fallback;
+    if (scene.getAttribute("src") !== background) scene.src = background;
+  }
+  if (avatar) {
+    const src = personaAvatar(persona);
+    if (src) {
+      avatar.src = src;
+      avatar.hidden = false;
+      avatar.alt = `${name} 的 3D 头像`;
+      if (initial) initial.hidden = true;
+    } else {
+      avatar.hidden = true;
+      if (initial) {
+        initial.textContent = personaInitials(name);
+        initial.hidden = false;
+      }
+    }
+  }
+  const coachName = $("#call-coach-name");
+  const coachTagline = $("#call-coach-tagline");
+  if (coachName) coachName.textContent = name;
+  if (coachTagline) coachTagline.textContent = persona?.tagline || persona?.label || "你的英语教练";
+  const callAvatar = $("#call-avatar");
+  if (callAvatar) {
+    callAvatar.setAttribute("role", "img");
+    callAvatar.setAttribute("aria-label", `${name} 的动态 3D 头像`);
+  }
+}
+
+function personaAvatarMarkup(persona) {
+  const source = personaAvatar(persona);
+  const initial = escapeHTML(personaInitials(persona.name));
+  const image = source
+    ? `<img src="${escapeHTML(source)}" alt="" loading="lazy" decoding="async">`
+    : "";
+  return `<span class="persona-avatar"><span class="persona-initial" aria-hidden="true">${initial}</span>${image}</span>`;
+}
+
+function personaChipTemplate(persona) {
+  const active = persona.id === state.activePersonaId;
+  const generating = state.personaImageTasks.has(persona.id);
+  const accent = persona.accent || "#D96B43";
+  const label = persona.label || "自定义教练";
+  const remove = persona.preset ? "" : `
+    <button class="persona-delete" type="button" data-delete-persona="${escapeHTML(persona.id)}" aria-label="删除自定义教练 ${escapeHTML(persona.name)}" title="删除自定义教练">${icon("close")}</button>`;
+  return `
+    <div class="persona-item${active ? " active" : ""}${persona.preset ? "" : " custom"}${generating ? " is-generating" : ""}" style="--persona-accent:${escapeHTML(accent)};--persona-accent-rgb:${hexToRgb(accent)}">
+      <button class="persona-select" type="button" data-persona-select="${escapeHTML(persona.id)}" aria-pressed="${active}" aria-label="选择教练 ${escapeHTML(persona.name)}，${escapeHTML(label)}">
+        ${personaAvatarMarkup(persona)}
+        <span class="persona-copy"><strong>${escapeHTML(persona.name)}</strong><small>${escapeHTML(label)}</small></span>
+        ${generating ? '<span class="persona-generating" aria-hidden="true"></span>' : ""}
+      </button>
+      ${remove}
+    </div>
+  `;
+}
+
+function renderPersonaSwitcher() {
+  const track = $("#persona-track");
+  if (!track) return;
+  track.innerHTML = [...PRESET_PERSONAS, ...state.customPersonas].map(personaChipTemplate).join("");
+}
+
+function scrollActivePersonaIntoView() {
+  const rail = $("#persona-track");
+  const active = $(".persona-item.active");
+  if (!rail || !active) return;
+  const left = active.offsetLeft;
+  if (left < rail.scrollLeft || left + active.offsetWidth > rail.scrollLeft + rail.clientWidth) {
+    rail.scrollTo({ left: Math.max(0, left - 12), behavior: "auto" });
+  }
+}
+
+function selectPersona(personaId, { applyVoice = true, announce = false } = {}) {
+  const persona = findPersona(personaId, state.customPersonas);
+  if (!persona) return;
+  state.activePersonaId = persona.id;
+  saveActivePersonaId(persona.id);
+  if (applyVoice && persona.voice && state.preferences.voice !== persona.voice) {
+    state.preferences = { ...state.preferences, voice: persona.voice };
+    savePreferences(state.preferences);
+  }
+  const voiceSelect = $("#voice-select");
+  if (voiceSelect) voiceSelect.value = state.preferences.voice;
+  updatePersonaVoiceNote();
+  applyPersonaTheme(persona);
+  applyCallPersona(persona);
+  renderPersonaSwitcher();
+  scrollActivePersonaIntoView();
+  window.requestAnimationFrame(scrollActivePersonaIntoView);
+  if (state.view === "settings") fillSettings();
+  if (announce) showToast(`${persona.name} 已就位 · ${persona.tagline || persona.label}`);
+}
+
+function renderPersonaVoiceOptions() {
+  const select = $("#persona-voice");
+  if (select) select.innerHTML = VOICES.map((voice) => `<option value="${voice}">${voice}</option>`).join("");
+}
+
+function personaImageNoteText() {
+  return getZhipuApiKey()
+    ? "已检测到智谱 Key：创建后会串行生成 3D 头像和专属场景，稍等片刻即可。"
+    : "还没有智谱 Key：先用精致 3D 渐变徽章和默认暖色咖啡馆场景，不影响使用。";
+}
+
+function openPersonaDialog() {
+  const dialog = $("#persona-dialog");
+  if (!dialog) return;
+  state.personaDialogReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  const form = $("#persona-form");
+  form?.reset();
+  renderPersonaVoiceOptions();
+  const voice = $("#persona-voice");
+  if (voice) voice.value = currentPersona().voice || "Aoede";
+  const note = $("#persona-image-note");
+  if (note) note.textContent = personaImageNoteText();
+  dialog.hidden = false;
+  document.body.classList.add("persona-dialog-open");
+  window.setTimeout(() => $("#persona-name")?.focus(), 40);
+}
+
+function closePersonaDialog() {
+  const dialog = $("#persona-dialog");
+  if (!dialog || dialog.hidden) return;
+  dialog.hidden = true;
+  document.body.classList.remove("persona-dialog-open");
+  state.personaDialogReturnFocus?.focus?.();
+  state.personaDialogReturnFocus = null;
+}
+
+function resetPersonaDeleteArm() {
+  state.personaDeleteArmed = "";
+  $$("[data-delete-persona]").forEach((button) => {
+    delete button.dataset.armed;
+    button.title = "删除自定义教练";
+    const persona = state.customPersonas.find((item) => item.id === button.dataset.deletePersona);
+    if (persona) button.setAttribute("aria-label", `删除自定义教练 ${persona.name}`);
+  });
+}
+
+function handleDeletePersona(button) {
+  const personaId = button.dataset.deletePersona;
+  const persona = state.customPersonas.find((item) => item.id === personaId);
+  if (!persona) return;
+  if (state.personaDeleteArmed !== personaId) {
+    state.personaDeleteArmed = personaId;
+    button.dataset.armed = "true";
+    button.title = "再点一次删除";
+    button.setAttribute("aria-label", `再点一次删除自定义教练 ${persona.name}`);
+    showToast(`再点一次删除按钮，删除「${persona.name}」。`);
+    window.clearTimeout(state.personaDeleteTimer);
+    state.personaDeleteTimer = window.setTimeout(resetPersonaDeleteArm, 3200);
+    return;
+  }
+  window.clearTimeout(state.personaDeleteTimer);
+  resetPersonaDeleteArm();
+  if (!deleteCustomPersona(personaId)) {
+    showToast("删除失败，请检查浏览器存储权限。");
+    return;
+  }
+  state.customPersonas = getCustomPersonas();
+  if (state.activePersonaId === personaId) selectPersona(DEFAULT_PERSONA_ID, { announce: false });
+  else renderPersonaSwitcher();
+  showToast(`已删除「${persona.name}」。`);
+}
+
+function syncPersonaImage(personaId, patch) {
+  const updated = updateCustomPersona(personaId, patch);
+  if (!updated) return;
+  state.customPersonas = getCustomPersonas();
+  if (state.activePersonaId === personaId) applyCallPersona(updated);
+  renderPersonaSwitcher();
+}
+
+async function generateCustomPersonaArtwork(persona) {
+  const apiKey = getZhipuApiKey();
+  if (!apiKey || state.personaImageTasks.has(persona.id)) return;
+  state.personaImageTasks.add(persona.id);
+  renderPersonaSwitcher();
+  try {
+    await generatePersonaImages({
+      apiKey,
+      persona,
+      onAvatar: (avatar) => syncPersonaImage(persona.id, { avatar }),
+      onScene: (background) => syncPersonaImage(persona.id, { background }),
+    });
+    if (state.customPersonas.some((item) => item.id === persona.id)) {
+      showToast(`${persona.name} 的专属 3D 头像与场景已生成。`, 5200);
+    }
+  } catch (error) {
+    if (state.customPersonas.some((item) => item.id === persona.id)) {
+      showToast(error?.message ? `${error.message} 已先用渐变徽章与默认场景。` : "专属 3D 形象生成失败，已先用渐变徽章与默认场景。", 6500);
+    }
+  } finally {
+    state.personaImageTasks.delete(persona.id);
+    renderPersonaSwitcher();
+    applyCallPersona(currentPersona());
+  }
+}
+
+function handlePersonaSubmit(event) {
+  event.preventDefault();
+  if (state.customPersonas.length >= CUSTOM_PERSONA_LIMIT) {
+    showToast(`最多保存 ${CUSTOM_PERSONA_LIMIT} 位自定义教练，先删掉一位再创建吧。`, 5500);
+    return;
+  }
+  const validated = validatePersonaDraft({
+    name: $("#persona-name")?.value,
+    persona: $("#persona-persona")?.value,
+    voice: $("#persona-voice")?.value,
+  });
+  if (!validated.ok) {
+    showToast(validated.error, 4800);
+    return;
+  }
+  const persona = createCustomPersona({ id: `custom-${uid()}`, ...validated.value });
+  const saved = upsertCustomPersona(persona);
+  if (!saved) {
+    showToast("自定义教练保存失败，请检查浏览器存储权限。");
+    return;
+  }
+  state.customPersonas = getCustomPersonas();
+  selectPersona(saved.id, { announce: false });
+  closePersonaDialog();
+  const hasKey = Boolean(getZhipuApiKey());
+  showToast(hasKey
+    ? `${saved.name} 已登上今日教练席，正在串行生成专属 3D 形象…`
+    : `${saved.name} 已登上今日教练席，先用渐变徽章与默认咖啡馆场景。`, 6000);
+  if (hasKey) void generateCustomPersonaArtwork(saved);
 }
 
 function renderDate() {
@@ -670,7 +947,7 @@ async function speakWithCoachVoice(text, button, { apiKey, model, voice, isSetti
 }
 
 function previewCoachVoice() {
-  void speakWithCoachVoice(VOICE_PREVIEW_GREETING, $("#preview-voice"), {
+  void speakWithCoachVoice(voicePreviewGreeting(), $("#preview-voice"), {
     apiKey: $("#api-key-input").value.trim() || getApiKey(),
     model: $("#model-select").value,
     voice: $("#voice-select").value,
@@ -684,11 +961,19 @@ function fillSettings() {
   $("#model-select").value = state.preferences.model;
   $("#voice-select").value = state.preferences.voice;
   $("#recording-toggle").checked = state.preferences.saveRecording;
+  updatePersonaVoiceNote();
+}
+
+function updatePersonaVoiceNote() {
+  const persona = currentPersona();
+  const note = $("#persona-voice-note");
+  if (note) note.textContent = `${persona.name} 推荐 ${persona.voice}；切换教练会自动同步，也可以在这里自由覆盖。`;
 }
 
 function renderSettingsOptions() {
   $("#model-select").innerHTML = LIVE_MODELS.map((model) => `<option value="${model.value}">${model.label}</option>`).join("");
   $("#voice-select").innerHTML = VOICES.map((voice) => `<option value="${voice}">${voice}</option>`).join("");
+  renderPersonaVoiceOptions();
   fillSettings();
 }
 
@@ -700,6 +985,7 @@ function saveCallPreferences() {
     saveRecording: $("#recording-toggle").checked,
   };
   savePreferences(state.preferences);
+  updatePersonaVoiceNote();
 }
 
 function formatDuration(seconds = 0) {
@@ -724,10 +1010,10 @@ function recastTemplate(card, sessionId, topicTitle, dark = false) {
   });
 }
 
-function transcriptTemplate(transcript) {
+function transcriptTemplate(transcript, coachName = "Cadence") {
   if (!transcript?.length) return "";
   return `<div class="transcript-log"><h3>对话片段</h3>${transcript.slice(-16).map((turn) => `
-    <p class="transcript-turn ${turn.role === "user" ? "from-user" : "from-coach"}"><strong>${turn.role === "user" ? "你" : "Cadence"}</strong><span>${escapeHTML(turn.text)}</span></p>
+    <p class="transcript-turn ${turn.role === "user" ? "from-user" : "from-coach"}"><strong>${turn.role === "user" ? "你" : escapeHTML(coachName)}</strong><span>${escapeHTML(turn.text)}</span></p>
   `).join("")}</div>`;
 }
 
@@ -773,7 +1059,7 @@ function renderReview() {
         </div>
         <div class="session-detail" ${expanded ? "" : "hidden"}>
           ${session.audioData ? `<div class="session-audio"><strong>回听这次对话</strong><p>录音只保存在当前浏览器。</p><audio controls preload="none" data-session-audio="${session.id}"></audio></div>` : '<p class="field-note">本次没有保存录音，文字复盘仍可查看。</p>'}
-          ${transcriptTemplate(session.transcript)}
+          ${transcriptTemplate(session.transcript, session.personaName || "Cadence")}
           <div class="recast-review-list">
             ${session.recasts?.length ? session.recasts.map((card) => recastTemplate(card, session.id, session.topicTitle)).join("") : '<p class="field-note">这次没有产生改写或金句卡。下次继续自然表达就好。</p>'}
           </div>
@@ -857,7 +1143,7 @@ function resetCallUI() {
   $("#app-shell").inert = true;
   document.body.classList.add("call-active");
   syncHomeCta();
-  startOrb();
+  startVoiceHalo();
   call.timer = window.setInterval(() => {
     $("#call-timer").textContent = formatDuration((Date.now() - call.startedAt) / 1000);
   }, 1000);
@@ -974,7 +1260,7 @@ function appendTranscript(role, text) {
     $("#recast-list .recast-empty")?.remove();
     message = document.createElement("article");
     message.className = `feed-message from-${role}`;
-    message.innerHTML = `<span class="feed-role">${role === "user" ? "你" : "Cadence"}</span><p class="feed-bubble"></p>`;
+    message.innerHTML = `<span class="feed-role">${role === "user" ? "你" : escapeHTML(call.personaName || "Cadence")}</span><p class="feed-bubble"></p>`;
     $("#recast-list").append(message);
     call.activeMessages[role] = message;
     createdMessage = true;
@@ -1258,8 +1544,12 @@ async function startCall() {
     return;
   }
 
+  const persona = currentPersona();
+  applyCallPersona(persona);
   state.call = {
     id: uid(),
+    personaId: persona.id,
+    personaName: persona.name,
     startedAt: Date.now(),
     recasts: [],
     liveRecastTexts: [],
@@ -1296,7 +1586,7 @@ async function startCall() {
       state.call.connected = true;
       $("#call-view").classList.add("connected");
       setCallStatus("实时通话中", "教练正在开口，接下来顺其自然…");
-      live.sendClientContent(`The call is connected. Begin now by saying today's coach opening exactly as written: "${state.topic.coachOpening}" Do not add a preamble or ask another question.`);
+      live.sendClientContent(buildCoachOpeningInstruction(state.topic, persona));
     },
     onAudio: (audio) => {
       engine.playBase64PCM(audio);
@@ -1334,6 +1624,7 @@ async function startCall() {
         voice: state.preferences.voice,
         topic: state.topic,
         preferences: state.preferences,
+        persona,
       }),
     ]);
     if (state.call && !state.call.ending) setCallStatus("实时通话中", "我在听，你可以先打个招呼");
@@ -1372,6 +1663,8 @@ async function endCall({ save = true, review = true } = {}) {
     const audioData = await blobToDataURL(recording);
     const record = {
       id: call.id,
+      personaId: call.personaId,
+      personaName: call.personaName,
       topicTitle: state.topic.topicTitle,
       difficulty: state.preferences.difficulty,
       scenario: state.preferences.scenario,
@@ -1412,47 +1705,19 @@ async function endCall({ save = true, review = true } = {}) {
   }
 }
 
-function startOrb() {
-  const canvas = $("#voice-orb");
-  const context = canvas.getContext("2d");
+function startVoiceHalo() {
+  const view = $("#call-view");
+  const avatar = $("#call-avatar");
+  const rings = avatar ? [...avatar.querySelectorAll(".avatar-rings i")] : [];
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const palettes = {
-    idle: {
-      halo: "242, 176, 126",
-      glow: "255, 197, 152",
-      light: ["rgba(255, 243, 226, .97)", "rgba(250, 199, 152, .95)", "rgba(231, 145, 95, .9)", "rgba(198, 108, 72, .72)"],
-      wave: "255, 250, 240",
-    },
-    user: {
-      halo: "240, 143, 88",
-      glow: "255, 176, 124",
-      light: ["rgba(255, 238, 214, .98)", "rgba(249, 190, 138, .96)", "rgba(224, 124, 76, .92)", "rgba(184, 89, 56, .76)"],
-      wave: "255, 242, 224",
-    },
-    coach: {
-      halo: "232, 197, 136",
-      glow: "250, 219, 158",
-      light: ["rgba(255, 248, 228, .98)", "rgba(246, 218, 163, .96)", "rgba(215, 172, 100, .92)", "rgba(176, 136, 78, .76)"],
-      wave: "255, 252, 232",
-    },
-  };
   let energy = 0;
   let lastReducedFrame = 0;
-  const resize = () => {
-    const ratio = Math.min(window.devicePixelRatio || 1, 2);
-    const size = Math.max(96, Math.round(canvas.getBoundingClientRect().width));
-    canvas.width = Math.round(size * ratio);
-    canvas.height = Math.round(size * ratio);
-  };
-  resize();
-  const resizeObserver = new ResizeObserver(resize);
-  resizeObserver.observe(canvas);
 
   const draw = (time) => {
     const call = state.call;
-    if (!call) { resizeObserver.disconnect(); return; }
+    if (!call) return;
     state.orbFrame = requestAnimationFrame(draw);
-    if (reducedMotion && time - lastReducedFrame < 100) return;
+    if (reducedMotion && time - lastReducedFrame < 120) return;
     lastReducedFrame = time;
     const engine = state.audioEngine;
     const levels = engine?.getLevels() || { input: 0, output: 0 };
@@ -1469,76 +1734,31 @@ function startOrb() {
     const activeLevel = mode === "coach" ? levels.output : mode === "user" ? levels.input : Math.max(levels.input, levels.output);
     const target = Math.min(1, activeLevel * 5.2);
     energy += (target - energy) * (target > energy ? 0.22 : 0.075);
+    if (reducedMotion) energy = 0;
     if (call.orbMode !== mode) {
       call.orbMode = mode;
-      $("#call-view").dataset.speechState = mode;
-      canvas.setAttribute("aria-label", mode === "user" ? "你在说，暖光随你的音量扩散" : mode === "coach" ? "教练在说，柔金光球随声音律动" : "静谧倾听中的柔和呼吸光球");
+      view.dataset.speechState = mode;
+      const name = call.personaName || "教练";
+      avatar?.setAttribute("aria-label", mode === "user"
+        ? `${name} 正在听你说话，声波轻柔展开`
+        : mode === "coach"
+          ? `${name} 正在说话，光环随声音扩散`
+          : `${name} 的 3D 头像，静谧倾听`);
     }
     if (call.connected && !call.ending) {
       $("#orb-caption").textContent = mode === "user" ? "你在说 · 我跟着你的声音" : mode === "coach" ? "教练在说 · 随时可以打断" : "静谧倾听 · 慢慢来";
     }
-    const palette = palettes[mode];
-    const width = canvas.width;
-    const center = width / 2;
-    const base = width * 0.3;
-    const pulseSpeed = mode === "user" ? 0.0024 : mode === "coach" ? 0.0018 : 0.0012;
-    const pulse = reducedMotion ? 0 : Math.sin(time * pulseSpeed) * width * (mode === "idle" ? 0.004 : 0.006);
-    context.clearRect(0, 0, width, width);
-
-    if (mode === "user") {
-      for (let ring = 0; ring < 3; ring += 1) {
-        const progress = reducedMotion ? 0.4 + ring * 0.12 : (time * 0.00055 + ring / 3) % 1;
-        context.beginPath();
-        context.arc(center, center, base * (1.04 + progress * 0.58), 0, Math.PI * 2);
-        context.lineWidth = Math.max(1, width * 0.003);
-        context.strokeStyle = `rgba(217, 107, 67, ${(1 - progress) * (0.14 + energy * 0.24)})`;
-        context.stroke();
-      }
+    const spread = mode === "coach" ? 0.1 : mode === "user" ? 0.08 : 0.035;
+    const idlePulse = mode === "idle" && !reducedMotion ? (Math.sin(time * 0.0012) * 0.5 + 0.5) * 0.025 : 0;
+    rings.forEach((ring, index) => {
+      const scale = 1 + idlePulse + energy * spread * (index + 1);
+      ring.style.transform = `scale(${scale.toFixed(3)})`;
+      ring.style.opacity = String(Math.min(0.9, 0.18 + energy * (mode === "coach" ? 0.48 : 0.3) + index * 0.04));
+    });
+    if (avatar) {
+      avatar.style.setProperty("--avatar-scale", (1 + energy * (mode === "coach" ? 0.035 : 0.02)).toFixed(3));
+      avatar.style.setProperty("--voice-energy", energy.toFixed(3));
     }
-
-    const halo = context.createRadialGradient(center, center, base * 0.25, center, center, width * 0.49);
-    halo.addColorStop(0, `rgba(${palette.halo}, ${0.2 + energy * 0.16})`);
-    halo.addColorStop(0.48, `rgba(${palette.halo}, ${0.11 + energy * 0.1})`);
-    halo.addColorStop(1, `rgba(${palette.halo}, 0)`);
-    context.fillStyle = halo;
-    context.fillRect(0, 0, width, width);
-
-    context.save();
-    context.shadowColor = `rgba(${palette.glow}, ${0.34 + energy * 0.18})`;
-    context.shadowBlur = width * (0.03 + energy * 0.03);
-    context.beginPath();
-    const points = 160;
-    for (let index = 0; index <= points; index += 1) {
-      const angle = (index / points) * Math.PI * 2;
-      const texture = reducedMotion ? 0 : Math.sin(angle * 5 + time * 0.0018) * (0.8 + energy * 3.2) + Math.cos(angle * 3 - time * 0.0012) * 1.2;
-      const radius = base + pulse + texture + energy * width * 0.035;
-      const x = center + Math.cos(angle) * radius;
-      const y = center + Math.sin(angle) * radius;
-      if (index === 0) context.moveTo(x, y); else context.lineTo(x, y);
-    }
-    context.closePath();
-    const light = context.createRadialGradient(center - base * 0.32, center - base * 0.38, base * 0.05, center, center, base * 1.1);
-    light.addColorStop(0, palette.light[0]);
-    light.addColorStop(0.36, palette.light[1]);
-    light.addColorStop(0.76, palette.light[2]);
-    light.addColorStop(1, palette.light[3]);
-    context.fillStyle = light;
-    context.fill();
-    context.shadowBlur = 0;
-    context.clip();
-
-    context.lineWidth = Math.max(1, width * 0.003);
-    for (let line = -3; line <= 3; line += 1) {
-      context.beginPath();
-      const yBase = center + line * base * 0.22;
-      for (let x = center - base; x <= center + base; x += 5) {
-        const wave = Math.sin((x - center) * 0.035 + time * 0.004 + line) * energy * base * (mode === "coach" ? 0.17 : 0.12);
-        if (x === center - base) context.moveTo(x, yBase + wave); else context.lineTo(x, yBase + wave);
-      }
-      context.strokeStyle = `rgba(${palette.wave}, ${0.08 + energy * (mode === "coach" ? 0.32 : 0.22)})`;
-      context.stroke();
-    }
-    context.restore();
   };
   state.orbFrame = requestAnimationFrame(draw);
 }
@@ -1603,6 +1823,20 @@ async function handleZhipuConnectionTest() {
 
 function bindEvents() {
   document.addEventListener("click", (event) => {
+    const personaButton = event.target.closest("[data-persona-select]");
+    if (personaButton) {
+      selectPersona(personaButton.dataset.personaSelect, { announce: true });
+      return;
+    }
+    const personaDelete = event.target.closest("[data-delete-persona]");
+    if (personaDelete) {
+      handleDeletePersona(personaDelete);
+      return;
+    }
+    if (event.target.closest("[data-close-persona-dialog]")) {
+      closePersonaDialog();
+      return;
+    }
     const viewButton = event.target.closest("[data-view]");
     if (viewButton) showView(viewButton.dataset.view);
     const favorite = event.target.closest("[data-favorite]");
@@ -1689,7 +1923,9 @@ function bindEvents() {
     if (phrase) void speakWithCoachVoice(phrase.english, $("#phrase-lightbox-listen"));
   });
   document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && !$("#phrase-lightbox").hidden) closePhraseLightbox();
+    if (event.key !== "Escape") return;
+    if (!$("#persona-dialog").hidden) closePersonaDialog();
+    else if (!$("#phrase-lightbox").hidden) closePhraseLightbox();
   });
   $("#copy-setup-link").addEventListener("click", async () => {
     const link = buildSetupLink();
@@ -1724,6 +1960,26 @@ function bindEvents() {
     result.className = `connection-result ${copied ? "success" : "error"}`;
     result.hidden = false;
     showToast(copied ? "一键同步链接已复制。" : "复制失败，请检查剪贴板权限。", 5000);
+  });
+  $("#add-persona").addEventListener("click", openPersonaDialog);
+  $("#persona-form").addEventListener("submit", handlePersonaSubmit);
+  $("#persona-track").addEventListener("error", (event) => {
+    if (event.target instanceof HTMLImageElement) event.target.hidden = true;
+  }, true);
+  $("#call-avatar-image").addEventListener("error", () => {
+    const image = $("#call-avatar-image");
+    const initial = $("#call-avatar-initial");
+    image.hidden = true;
+    if (initial) {
+      initial.textContent = personaInitials(currentPersona().name);
+      initial.hidden = false;
+    }
+  });
+  $("#call-scene-image").addEventListener("error", () => {
+    const scene = $("#call-scene-image");
+    if (scene.dataset.fallback === "true") return;
+    scene.dataset.fallback = "true";
+    scene.src = personaBackground(PRESET_PERSONAS[0]);
   });
   $("#start-call").addEventListener("click", startCall);
   $("#end-call").addEventListener("click", () => void endCall());
@@ -1874,6 +2130,11 @@ async function init() {
   renderDate();
   renderPreferenceControls();
   renderSettingsOptions();
+  state.activePersonaId = currentPersona().id;
+  saveActivePersonaId(state.activePersonaId);
+  renderPersonaSwitcher();
+  applyPersonaTheme();
+  applyCallPersona();
   renderKeyState();
   bindEvents();
   if ("serviceWorker" in navigator && (location.protocol === "https:" || ["localhost", "127.0.0.1"].includes(location.hostname))) {

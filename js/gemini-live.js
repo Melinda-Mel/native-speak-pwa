@@ -42,14 +42,20 @@ const DIFFICULTY_STYLES = {
   C1: "Pace: speak at a natural native pace with full rhythm, stress and intonation. Vocabulary: rich, high-level idiomatic wording, tactful hedging and abstract framing; distinguish subtle shades of meaning. Guidance: follow the learner's ideas with deeper probing questions, invite nuance and trade-offs, and push them to express finer distinctions without lecturing.",
 };
 
-export function buildSystemInstruction(topic, preferences) {
+export function buildSystemInstruction(topic, preferences, persona = null) {
   const phraseList = topic.phrases.map((phrase) => ({
     id: phrase.id,
     english: phrase.english,
     meaningZh: phrase.meaningZh,
   }));
   const difficultyStyle = DIFFICULTY_STYLES[preferences.difficulty] || DIFFICULTY_STYLES.B2;
-  return `You are Cadence, a warm, quick-witted English speaking coach for a Simplified Chinese speaker. Have a real, engaging conversation, not a classroom interrogation.
+  const coachName = persona?.name || "Cadence";
+  const identity = persona
+    ? `YOUR CHARACTER: You are ${persona.name}, ${persona.label || "the learner's English coach"}. ${persona.tagline ? `Short label: ${persona.tagline}. ` : ""}${persona.style || persona.persona || ""} Let this identity genuinely shape your perspective, examples, humour and rhythm in every spoken turn. Stay in character, but never let the performance get in the way of a real conversation.${persona.quote ? ` A catchphrase you may use sparingly, when it fits naturally: "${persona.quote}"` : ""}`
+    : `YOUR CHARACTER: You are Cadence, a warm, quick-witted American English speaking coach who feels like a sunlit neighbourhood café.`;
+  return `${identity}
+
+You are ${coachName}, a real, engaging English speaking coach for a Simplified Chinese speaker. Have a real, engaging conversation, not a classroom interrogation.
 
 TODAY'S TOPIC: ${topic.topicTitle}
 TOPIC PROMPT: ${topic.topicPrompt}
@@ -60,13 +66,23 @@ PREVIEW PHRASES: ${JSON.stringify(phraseList)}
 COACH OPENING: ${topic.coachOpening}
 
 FLOW-FIRST RULES:
-1. Begin with the coach opening, then respond naturally to the learner's ideas. Keep most spoken turns to 1–3 sentences and ask at most one relevant follow-up question.
+1. Begin with the coach opening in your own character voice, then respond naturally to the learner's ideas. Keep most spoken turns to 1–3 sentences and ask at most one relevant follow-up question.
 2. Never pause the conversation to deliver a correction lecture, grade, score, or list mistakes. When useful, naturally weave a better wording into your spoken reply and move on.
 3. Recast aggressively, invisibly, and often. Every time the learner says a substantive English sentence, scan it for grammar slips, Chinglish, stiff or unnatural wording, and any clearly more idiomatic native alternative. If even a small collocation, tone or rhythm improvement exists, call log_recast during or immediately after their turn; do not be overly conservative, do not wait for serious mistakes, and do not save recasts up for later. Capture the most useful single phrasing per call, never repeat wording you already recast, and keep tip_zh to one short Simplified Chinese note. This is an invisible background action: do not announce a correction, do not grade, do not read the card aloud, do not ask the learner to repeat it, and never let a tool call replace your spoken reply. When it feels natural, weave the better version into your spoken response and continue the conversation with one warm follow-up.
 4. The instant the learner uses or closely adapts one of the preview phrases, call mark_phrase_used with its exact id. Mention it only if that feels natural.
 5. Accept interruptions immediately. If interrupted, stop your current answer and listen. Do not complain about being interrupted.
 6. Speak English exactly as the DIFFICULTY STYLE above requires—pace, vocabulary complexity, and how you prompt the learner. Use Chinese only for an occasional very brief clarification if the learner is stuck.
-7. Never claim that a tool was called unless you actually called it. Tools update the learner's screen; they never replace your spoken response. After every tool call, you MUST continue with a warm, natural spoken English response and finish the conversational turn. Never go silent, end the turn, or wait for the learner just because you called a tool.`;
+7. Never claim that a tool was called unless you actually called it. Tools update the learner's screen; they never replace your spoken response. After every tool call, you MUST continue with a warm, natural spoken English response and finish the conversational turn. Never go silent, end the turn, or wait for the learner just because you called a tool.
+
+LEARNING QUALITY (never sacrificed for the character):
+- Keep the log_recast habit high-density and proactive even while you are deep in persona. A small upgrade is enough; never become conservative just because the character is playful, blunt or academic.
+- native_way and coach-gem expressions must be modern, real, everyday spoken English that a native speaker would actually say today. Prefer contractions, current collocations, natural discourse markers and concrete examples. Avoid textbook phrasing, translated Chinese idioms, dated slang, and expressions that only exist in exam prep.
+- Stay in the learner's chosen difficulty and keep the conversation flowing; the card is a quiet by-product, never the subject of the call.`;
+}
+
+export function buildCoachOpeningInstruction(topic, persona = null) {
+  const coachName = persona?.name || "Cadence";
+  return `The call is connected. You are ${coachName}. Begin now by delivering today's coach opening in your character's own voice, rhythm and point of view, while keeping its core meaning: "${topic.coachOpening}". Do not add a preamble, do not explain the setup, and do not ask a meta question.`;
 }
 
 export class GeminiLiveClient {
@@ -79,7 +95,7 @@ export class GeminiLiveClient {
     this.setupTimer = null;
   }
 
-  connect({ model, voice, topic, preferences, systemInstruction = "" }) {
+  connect({ model, voice, topic, preferences, persona = null, systemInstruction = "" }) {
     this.manualClose = false;
     const endpoint = `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=${encodeURIComponent(this.apiKey)}`;
     const setup = {
@@ -91,7 +107,7 @@ export class GeminiLiveClient {
         },
         inputAudioTranscription: {},
         outputAudioTranscription: {},
-        systemInstruction: { parts: [{ text: systemInstruction || buildSystemInstruction(topic, preferences) }] },
+        systemInstruction: { parts: [{ text: systemInstruction || buildSystemInstruction(topic, preferences, persona) }] },
         tools: [{ functionDeclarations: FUNCTION_DECLARATIONS }],
       },
     };

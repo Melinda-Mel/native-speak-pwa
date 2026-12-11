@@ -225,3 +225,50 @@ export async function testImageConnection(apiKey) {
     return { ok: false, message: error.message || "生图连接失败，请稍后重试。" };
   }
 }
+
+export const PIXAR_3D_STYLE = "Premium Pixar-style / Disney-style 3D animated feature film look, soft subsurface skin shading, expressive rounded features, tactile materials, gentle cinematic volumetric light, warm bright palette, clean composition, high detail, no text, no subtitles, no watermark, no logos, no UI, no real identifiable person, original character design.";
+
+export const PERSONA_SCENE_SIZE = "864x1152";
+
+function personaPromptSubject(persona) {
+  const name = cleanText(persona?.name).slice(0, 40);
+  const description = cleanText(persona?.persona).slice(0, 220);
+  return description
+    ? `An original character named ${name}: ${description}`
+    : `An original friendly English-conversation coach character named ${name || "Cadence"}`;
+}
+
+export function buildPersonaAvatarPrompt(persona) {
+  return `${PIXAR_3D_STYLE} Square character portrait, head and shoulders, centered, looking toward the viewer with a warm approachable expression, friendly eyes, clear personality in the styling. ${personaPromptSubject(persona)} Bright airy background with a soft warm gradient. Do not depict a real celebrity or existing copyrighted character.`;
+}
+
+export function buildPersonaScenePrompt(persona) {
+  return `${PIXAR_3D_STYLE} Vertical environment concept art for the character's personal world: ${personaPromptSubject(persona)}. Show a bright, airy, inviting 3D scene that fits this character's personality and daily world, with soft morning light, layered depth and a clear open foreground for conversation UI. Empty environment with no people, no characters, no text, no logos.`;
+}
+
+export async function generatePersonaAvatar({ apiKey, persona } = {}) {
+  return requestCogViewImage({
+    apiKey,
+    prompt: buildPersonaAvatarPrompt(persona),
+    size: "1024x1024",
+  });
+}
+
+export async function generatePersonaScene({ apiKey, persona } = {}) {
+  return requestCogViewImage({
+    apiKey,
+    prompt: buildPersonaScenePrompt(persona),
+    size: PERSONA_SCENE_SIZE,
+  });
+}
+
+// One avatar and one scene, strictly back to back through the shared CogView
+// queue so a 429 on the first image still gets the built-in retry before the
+// second request is attempted.
+export async function generatePersonaImages({ apiKey, persona, onAvatar, onScene } = {}) {
+  const avatar = await generatePersonaAvatar({ apiKey, persona });
+  onAvatar?.(avatar);
+  const background = await generatePersonaScene({ apiKey, persona });
+  onScene?.(background);
+  return { avatar, background };
+}

@@ -1,4 +1,4 @@
-const CACHE_NAME = "cadence-static-v15";
+const CACHE_NAME = "cadence-static-v16";
 const ASSETS = [
   "./",
   "./index.html",
@@ -13,9 +13,16 @@ const ASSETS = [
   "./js/coach-copilot.js",
   "./js/learning-cards.js",
   "./js/pcm-worklet.js",
+  "./js/personas.js",
   "./icons/icon.svg",
   "./icons/icon-192.png",
   "./icons/icon-512.png",
+  "./images/personas/cadence-avatar.jpg",
+  "./images/personas/cadence-bg.jpg",
+  "./images/personas/hermione-avatar.jpg",
+  "./images/personas/hermione-bg.jpg",
+  "./images/personas/elon-avatar.jpg",
+  "./images/personas/elon-bg.jpg",
   "./images/phrases/slow-morning-tea.jpg",
   "./images/phrases/recharge-battery.jpg",
   "./images/phrases/cafe-chat.jpg",

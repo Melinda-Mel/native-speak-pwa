@@ -41,6 +41,7 @@
     <symbol id="i-back" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></symbol>
     <symbol id="i-camera" viewBox="0 0 24 24"><path d="M4 8h3l1.5-2h7L17 8h3v11H4V8Z"/><circle cx="12" cy="13" r="3.5"/></symbol>
     <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.07 0l2-2a5 5 0 0 0-7.07-7.07l-1.1 1.1M14 11a5 5 0 0 0-7.07 0l-2 2a5 5 0 0 0 7.07 7.07l1.1-1.1"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
   </svg>
 
   <div id="app-shell">
@@ -58,6 +59,7 @@
 
     <main id="main-content">
       <section id="view-home" class="view" aria-labelledby="home-title">
+        <div class="home-ambience" aria-hidden="true"></div>
         <div class="home-grid">
           <div class="intro-panel">
             <h1 id="home-title">Sound more<br>like <em>you.</em></h1>
@@ -83,6 +85,17 @@
           </div>
 
           <div class="practice-panel">
+            <section class="persona-switcher" aria-labelledby="persona-heading">
+              <div class="persona-switcher-heading">
+                <h2 id="persona-heading">今日教练</h2>
+                <span>换一种口吻，也换一个世界</span>
+              </div>
+              <div class="persona-rail">
+                <div id="persona-track" class="persona-track" role="group" aria-label="选择今日教练"></div>
+                <button id="add-persona" class="persona-add" type="button" aria-haspopup="dialog"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>自定义</button>
+              </div>
+            </section>
+
             <article id="topic-card" class="topic-card" aria-busy="true">
               <div class="topic-topline">
                 <span id="topic-source" class="source-label">正在准备今日话题</span>
@@ -178,6 +191,7 @@
             <p class="field-note">默认使用 Gemini 4 Live。若账号暂未开放该模型，可切换其他已验证支持双向音频的版本。</p>
             <label for="voice-select">教练音色</label>
             <select id="voice-select" name="voice"></select>
+            <p id="persona-voice-note" class="field-note"></p>
             <button id="preview-voice" class="text-icon-button voice-preview" type="button"><svg class="icon"><use href="#i-play"/></svg>试听教练音色</button>
           </section>
 
@@ -210,12 +224,24 @@
   </div>
 
   <section id="call-view" class="call-view" aria-label="Cadence 实时通话" aria-modal="true" role="dialog" hidden>
+    <div class="call-scene" aria-hidden="true">
+      <img id="call-scene-image" class="call-scene-image" src="images/personas/cadence-bg.jpg" alt="" decoding="async">
+      <span class="call-scene-wash"></span>
+    </div>
     <header class="call-header">
       <div class="call-statusbar">
-        <div class="orb-stage">
-          <canvas id="voice-orb" width="120" height="120" aria-label="随声音呼吸的暖光球体"></canvas>
+        <div id="call-avatar" class="coach-avatar" role="img">
+          <span class="avatar-rings" aria-hidden="true"><i></i><i></i><i></i></span>
+          <span class="avatar-photo">
+            <img id="call-avatar-image" src="images/personas/cadence-avatar.jpg" alt="Cadence 的 3D 头像" decoding="async">
+            <span id="call-avatar-initial" class="avatar-initial" hidden>C</span>
+          </span>
         </div>
         <div class="call-meta">
+          <div class="call-coach-line">
+            <strong id="call-coach-name">Cadence</strong>
+            <span id="call-coach-tagline" class="call-coach-tagline">温润自然美式朋友</span>
+          </div>
           <div class="call-heading">
             <span class="live-dot" aria-hidden="true"></span>
             <span id="call-status">正在连接</span>
@@ -259,6 +285,26 @@
         <button id="phrase-lightbox-listen" class="phrase-lightbox-listen" type="button"><svg class="icon"><use href="#i-play"/></svg>听教练朗读</button>
       </figcaption>
     </figure>
+  </div>
+
+  <div id="persona-dialog" class="persona-dialog" role="dialog" aria-modal="true" aria-labelledby="persona-dialog-title" hidden>
+    <div class="persona-dialog-backdrop" data-close-persona-dialog></div>
+    <form id="persona-form" class="persona-dialog-panel">
+      <button class="persona-dialog-close" type="button" data-close-persona-dialog aria-label="关闭自定义教练弹窗"><svg class="icon"><use href="#i-close"/></svg></button>
+      <h2 id="persona-dialog-title">创造你的专属教练</h2>
+      <p class="persona-dialog-copy">给它一个名字和一句话人设。配好智谱 Key，就为它生成皮克斯 3D 头像与专属场景；没有 Key 也能先用渐变徽章和默认咖啡馆背景。</p>
+      <label for="persona-name">角色名</label>
+      <input id="persona-name" name="persona-name" type="text" maxlength="24" autocomplete="off" placeholder="例如：Mira">
+      <label for="persona-persona">一句话人设 / 口吻</label>
+      <textarea id="persona-persona" name="persona-persona" rows="3" maxlength="140" placeholder="例如：住在大理的数字游民，松弛幽默，爱用天气和咖啡打比方"></textarea>
+      <label for="persona-voice">推荐音色</label>
+      <select id="persona-voice" name="persona-voice"></select>
+      <p id="persona-image-note" class="field-note persona-image-note"></p>
+      <div class="persona-dialog-actions">
+        <button class="secondary-button" type="button" data-close-persona-dialog>取消</button>
+        <button class="primary-button compact" type="submit">创建并启用</button>
+      </div>
+    </form>
   </div>
 
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
