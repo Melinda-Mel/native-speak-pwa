@@ -14,6 +14,12 @@ const SCENARIO_MOOD = {
 };
 
 const CLEAN_PROMPT_LIMIT = 900;
+const IMAGE_REQUEST_GAP_MS = 600;
+const RATE_LIMIT_RETRY_DELAY_MS = 2500;
+let lastImageRequestFinishedAt = 0;
+let imageRequestTail = Promise.resolve();
+
+const sleep = (ms) => new Promise((resolve) => globalThis.setTimeout(resolve, ms));
 
 function cleanText(value) {
   return String(value || "").replace(/\s+/g, " ").trim();
@@ -44,7 +50,7 @@ function abortError() {
   return error;
 }
 
-export async function requestCogViewImage({ apiKey, prompt, size = COGVIEW_SIZE, timeout = 90000 }) {
+async function performCogViewRequest({ apiKey, prompt, size = COGVIEW_SIZE, timeout = 90000 }) {
   const key = String(apiKey || "").trim();
   if (!key) {
     const error = new Error("请先在设置中填入智谱 CogView API Key。");
@@ -53,25 +59,33 @@ export async function requestCogViewImage({ apiKey, prompt, size = COGVIEW_SIZE,
   }
   const controller = new AbortController();
   const timer = globalThis.setTimeout(() => controller.abort(), timeout);
-  try {
-    const response = await fetch(COGVIEW_ENDPOINT, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${key}`,
-      },
-      body: JSON.stringify({
-        model: COGVIEW_MODEL,
-        prompt,
-        size,
-      }),
-      signal: controller.signal,
-    });
-    let payload = null;
+  const post = () => fetch(COGVIEW_ENDPOINT, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${key}`,
+    },
+    body: JSON.stringify({
+      model: COGVIEW_MODEL,
+      prompt,
+      size,
+    }),
+    signal: controller.signal,
+  });
+  const readPayload = async (response) => {
     try {
-      payload = await response.json();
+      return await response.json();
     } catch {
-      payload = null;
+      return null;
+    }
+  };
+  try {
+    let response = await post();
+    let payload = await readPayload(response);
+    if (response.status === 429) {
+      await sleep(RATE_LIMIT_RETRY_DELAY_MS);
+      response = await post();
+      payload = await readPayload(response);
     }
     if (!response.ok) {
       const detail = cleanText(payload?.error?.message || payload?.message || "");
@@ -79,7 +93,7 @@ export async function requestCogViewImage({ apiKey, prompt, size = COGVIEW_SIZE,
         response.status === 401 || response.status === 403
           ? "智谱 API Key 无效或没有 CogView-3-Flash 生图权限。"
           : response.status === 429
-            ? "智谱生图额度不足或请求过快，请稍后再试。"
+            ? "智谱生图请求偏快，已自动排队重试，稍等即可"
             : response.status === 400
               ? `生图请求被拒绝${detail ? `：${detail}` : "，请检查 Key 权限或提示词后重试。"}`
               : `智谱生图服务暂时不可用（${response.status}），请稍后重试。`,
@@ -108,6 +122,25 @@ export async function requestCogViewImage({ apiKey, prompt, size = COGVIEW_SIZE,
   }
 }
 
+/**
+ * CogView-3-Flash free tier allows only one request at a time. Every request
+ * goes through this serialized gate and waits ~600ms after the previous image.
+ */
+export function requestCogViewImage(options) {
+  const task = async () => {
+    const gap = IMAGE_REQUEST_GAP_MS - (Date.now() - lastImageRequestFinishedAt);
+    if (lastImageRequestFinishedAt && gap > 0) await sleep(gap);
+    try {
+      return await performCogViewRequest(options);
+    } finally {
+      lastImageRequestFinishedAt = Date.now();
+    }
+  };
+  const result = imageRequestTail.then(task, task);
+  imageRequestTail = result.then(() => undefined, () => undefined);
+  return result;
+}
+
 export async function generatePhraseSceneImage({ apiKey, phrase, scenario, force = false } = {}) {
   const key = String(apiKey || "").trim();
   if (!key) {
@@ -129,22 +162,21 @@ export async function generatePhraseSceneImage({ apiKey, phrase, scenario, force
 }
 
 /**
- * Generate scene images in a small queue so a phrase deck never fires more than
- * two CogView requests at once. `onImageReady(phraseId, url)` is called once per
- * image, letting the UI fade cards in one at a time.
+ * Generate scene images strictly one at a time. `onImageReady(phraseId, url)` is
+ * called once per image, letting the UI fade cards in one at a time.
  */
 export function queuePhraseSceneImages({
   apiKey,
   phrases,
   scenario,
-  concurrency = 2,
+  concurrency = 1,
   force = false,
   onImageStart,
   onImageReady,
   onImageError,
 } = {}) {
   const queue = Array.isArray(phrases) ? phrases.filter(Boolean).slice() : [];
-  const limit = Math.max(1, Math.min(2, Number(concurrency) || 2));
+  const limit = 1;
   let cancelled = false;
 
   const worker = async () => {
