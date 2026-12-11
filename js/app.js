@@ -846,7 +846,6 @@ function resetCallUI() {
   $("#app-shell").inert = true;
   document.body.classList.add("call-active");
   syncHomeCta();
-  document.querySelector('meta[name="theme-color"]').content = "#151412";
   startOrb();
   call.timer = window.setInterval(() => {
     $("#call-timer").textContent = formatDuration((Date.now() - call.startedAt) / 1000);
@@ -1237,9 +1236,24 @@ function startOrb() {
   const context = canvas.getContext("2d");
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const palettes = {
-    idle: { halo: "217, 107, 67", light: ["#f7d49c", "#d99360", "#a95f3d", "#573526"], wave: "255, 235, 198" },
-    user: { halo: "238, 145, 80", light: ["#ffe0a8", "#f0a064", "#d96b43", "#743a28"], wave: "255, 225, 184" },
-    coach: { halo: "231, 196, 125", light: ["#fff0c5", "#e7c47f", "#b78b4c", "#665035"], wave: "255, 239, 196" },
+    idle: {
+      halo: "242, 176, 126",
+      glow: "255, 197, 152",
+      light: ["rgba(255, 243, 226, .97)", "rgba(250, 199, 152, .95)", "rgba(231, 145, 95, .9)", "rgba(198, 108, 72, .72)"],
+      wave: "255, 250, 240",
+    },
+    user: {
+      halo: "240, 143, 88",
+      glow: "255, 176, 124",
+      light: ["rgba(255, 238, 214, .98)", "rgba(249, 190, 138, .96)", "rgba(224, 124, 76, .92)", "rgba(184, 89, 56, .76)"],
+      wave: "255, 242, 224",
+    },
+    coach: {
+      halo: "232, 197, 136",
+      glow: "250, 219, 158",
+      light: ["rgba(255, 248, 228, .98)", "rgba(246, 218, 163, .96)", "rgba(215, 172, 100, .92)", "rgba(176, 136, 78, .76)"],
+      wave: "255, 252, 232",
+    },
   };
   let energy = 0;
   let lastReducedFrame = 0;
@@ -1296,21 +1310,21 @@ function startOrb() {
         context.beginPath();
         context.arc(center, center, base * (1.04 + progress * 0.58), 0, Math.PI * 2);
         context.lineWidth = Math.max(1, width * 0.003);
-        context.strokeStyle = `rgba(238, 145, 80, ${(1 - progress) * (0.13 + energy * 0.22)})`;
+        context.strokeStyle = `rgba(217, 107, 67, ${(1 - progress) * (0.14 + energy * 0.24)})`;
         context.stroke();
       }
     }
 
     const halo = context.createRadialGradient(center, center, base * 0.25, center, center, width * 0.49);
-    halo.addColorStop(0, `rgba(${palette.halo}, ${0.17 + energy * 0.15})`);
-    halo.addColorStop(0.48, `rgba(${palette.halo}, ${0.1 + energy * 0.1})`);
+    halo.addColorStop(0, `rgba(${palette.halo}, ${0.2 + energy * 0.16})`);
+    halo.addColorStop(0.48, `rgba(${palette.halo}, ${0.11 + energy * 0.1})`);
     halo.addColorStop(1, `rgba(${palette.halo}, 0)`);
     context.fillStyle = halo;
     context.fillRect(0, 0, width, width);
 
     context.save();
-    context.shadowColor = `rgba(${palette.halo}, .42)`;
-    context.shadowBlur = width * (0.04 + energy * 0.035);
+    context.shadowColor = `rgba(${palette.glow}, ${0.34 + energy * 0.18})`;
+    context.shadowBlur = width * (0.03 + energy * 0.03);
     context.beginPath();
     const points = 160;
     for (let index = 0; index <= points; index += 1) {
