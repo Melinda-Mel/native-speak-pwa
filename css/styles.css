@@ -522,6 +522,11 @@ body.persona-dialog-open { overflow: hidden; }
 .dictation-rate-row { display: inline-flex; align-items: center; justify-content: center; gap: 3px; margin-top: 18px; padding: 3px; border: 1px solid var(--line); border-radius: 999px; background: var(--paper-deep); }
 .dictation-rate { min-height: 32px; padding: 4px 12px; border: 0; border-radius: 999px; background: transparent; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
 .dictation-rate.active { background: #fff; color: var(--ink); box-shadow: 0 2px 8px rgba(49, 36, 22, .08); font-weight: 650; }
+.dictation-full-progress { width: min(100%, 380px); height: 8px; margin-top: 17px; overflow: hidden; border-radius: 999px; background: #ebe3d8; box-shadow: inset 0 1px 2px rgba(49, 36, 22, .06); }
+.dictation-full-progress > span { display: block; width: 0; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--accent), #e59b72); transition: width .18s linear; }
+.dictation-full-times { width: min(100%, 380px); display: flex; justify-content: space-between; gap: 10px; margin-top: 5px; color: var(--muted); font-size: 9.5px; font-variant-numeric: tabular-nums; }
+.dictation-blind-meta { display: flex; align-items: center; gap: 13px; margin-top: 9px; }
+.dictation-blind-meta .dictation-pass-count { margin-top: 0; }
 .dictation-pass-count { margin-top: 13px; color: var(--muted); font-size: 11px; }
 .dictation-pass-count strong { color: var(--accent-dark); font-size: 14px; }
 .dictation-audio-status { min-height: 16px; margin-top: 5px; color: var(--accent-dark); font-size: 10.5px; }

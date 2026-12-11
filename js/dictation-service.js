@@ -245,6 +245,35 @@ export function topicLabel(topicId) {
   return DICTATION_TOPICS.find((topic) => topic.id === topicId)?.label || "精听";
 }
 
+export function buildDictationPassageText(article) {
+  return (Array.isArray(article?.sentences) ? article.sentences : [])
+    .map((sentence) => String(sentence?.text || "").trim())
+    .filter(Boolean)
+    .join(" ");
+}
+
+// Stable passage identity: one article + one coach voice = one cached take.
+export function dictationPassageCacheKey(article, { model = "", voice = "" } = {}) {
+  const passage = buildDictationPassageText(article);
+  return `passage::${model}::${voice}::${article?.id || "article"}::${hashText(passage)}`;
+}
+
+// Pre-synthesis fallback: concatenate sentence PCM with a natural 0.25s breath.
+export function joinAudioSamplesWithGaps(chunks, { sampleRate = 24000, gapSeconds = 0.25 } = {}) {
+  const parts = (Array.isArray(chunks) ? chunks : []).filter((chunk) => chunk?.length);
+  if (!parts.length) return new Float32Array(0);
+  const gapSamples = Math.max(0, Math.round(sampleRate * gapSeconds));
+  const total = parts.reduce((sum, chunk) => sum + chunk.length, 0) + gapSamples * (parts.length - 1);
+  const merged = new Float32Array(total);
+  let offset = 0;
+  parts.forEach((chunk, index) => {
+    merged.set(chunk, offset);
+    offset += chunk.length;
+    if (index < parts.length - 1) offset += gapSamples;
+  });
+  return merged;
+}
+
 export function splitIntoSentences(text) {
   const raw = String(text || "").replace(/\r/g, "").trim();
   if (!raw) return [];

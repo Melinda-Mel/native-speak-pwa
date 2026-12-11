@@ -2,11 +2,14 @@ import { base64ToFloat32 } from "./audio-engine.js";
 import { GeminiLiveClient } from "./gemini-live.js";
 import {
   addCompletionToProgress,
+  buildDictationPassageText,
   createCustomArticle,
   DICTATION_DIFFICULTIES,
   DICTATION_TOPICS,
   dictationFavoriteCard,
+  dictationPassageCacheKey,
   enrichCustomArticle,
+  joinAudioSamplesWithGaps,
   loadRealArticle,
   progressCount,
   SCORE_DIMENSION_LABELS,
@@ -61,6 +64,13 @@ function rateLabel(rate) {
   return rate === 1 ? "1.0x" : `${rate}x`;
 }
 
+function formatMediaTime(value) {
+  const total = Math.max(0, Math.floor(Number(value) || 0));
+  const minutes = Math.floor(total / 60);
+  const seconds = String(total % 60).padStart(2, "0");
+  return `${minutes}:${seconds}`;
+}
+
 function estimateDuration(text, rate = 1) {
   const words = tokenizeWords(text).length;
   return Math.max(1.4, (words / 2.45 + 0.35) / rate);
@@ -88,13 +98,16 @@ function pickSystemVoice(voices) {
 
 function createDictationAudio({ getStatus }) {
   const cache = new Map();
+  const passageCache = new Map();
+  const PASSAGE_CACHE_LIMIT = 4;
   let context = null;
-  let source = null;
-  let utterance = null;
+  let sentenceSource = null;
+  let sentenceUtterance = null;
   let activeLive = null;
   let activeResolve = null;
   let runToken = 0;
   let geminiUnavailable = false;
+  let activePassage = null;
 
   async function ensureContext() {
     const AudioContextClass = window.AudioContext || window.webkitAudioContext;
@@ -110,17 +123,49 @@ function createDictationAudio({ getStatus }) {
     return context;
   }
 
+  function cacheBuffer(key, buffer) {
+    if (!key || !buffer) return;
+    const target = key.startsWith("passage::") ? passageCache : cache;
+    target.delete(key);
+    target.set(key, buffer);
+    const limit = target === passageCache ? PASSAGE_CACHE_LIMIT : AUDIO_CACHE_LIMIT;
+    while (target.size > limit) target.delete(target.keys().next().value);
+  }
+
+  function sentenceCacheKey(text, prefs) {
+    return `sentence::${prefs.model}::${prefs.voice}::${text}`;
+  }
+
+  function passageKeyFor(article, prefs) {
+    return dictationPassageCacheKey(article, { model: prefs.model, voice: prefs.voice });
+  }
+
+  function makeBuffer(samples, audioContext) {
+    const buffer = audioContext.createBuffer(1, samples.length, 24000);
+    buffer.copyToChannel(samples, 0);
+    return buffer;
+  }
+
+  function settlePassage(playback, value) {
+    if (!playback || playback.settled) return;
+    playback.settled = true;
+    window.clearInterval(playback.timer);
+    playback.timer = null;
+    if (activePassage === playback) activePassage = null;
+    playback.resolve?.(value);
+  }
+
   function stop() {
     runToken += 1;
     activeLive?.close();
     activeLive = null;
-    if (source) {
-      try { source.stop(); } catch { }
-      try { source.disconnect(); } catch { }
-      source = null;
+    if (sentenceSource) {
+      try { sentenceSource.stop(); } catch { }
+      try { sentenceSource.disconnect(); } catch { }
+      sentenceSource = null;
     }
-    if (utterance) {
-      utterance = null;
+    if (sentenceUtterance) {
+      sentenceUtterance = null;
       window.speechSynthesis?.cancel();
     }
     if (activeResolve) {
@@ -128,20 +173,23 @@ function createDictationAudio({ getStatus }) {
       activeResolve = null;
       resolve(0);
     }
+    if (activePassage) {
+      const playback = activePassage;
+      activePassage = null;
+      window.clearInterval(playback.timer);
+      if (playback.system) {
+        window.speechSynthesis?.cancel();
+      } else if (playback.source) {
+        const node = playback.source;
+        playback.source = null;
+        try { node.stop(); } catch { }
+        try { node.disconnect(); } catch { }
+      }
+      settlePassage(playback, 0);
+    }
   }
 
-  function cacheBuffer(key, buffer) {
-    if (!key) return;
-    cache.delete(key);
-    cache.set(key, buffer);
-    while (cache.size > AUDIO_CACHE_LIMIT) cache.delete(cache.keys().next().value);
-  }
-
-  function cacheKey(text, prefs) {
-    return `${prefs.model}::${prefs.voice}::${text}`;
-  }
-
-  async function synthesize(text) {
+  async function synthesize(text, { continuous = false, timeout = TTS_TIMEOUT_MS } = {}) {
     const apiKey = getApiKey();
     const prefs = getPreferences();
     return new Promise((resolve, reject) => {
@@ -151,15 +199,18 @@ function createDictationAudio({ getStatus }) {
       const finish = (error) => {
         if (settled) return;
         settled = true;
-        window.clearTimeout(timeout);
+        window.clearTimeout(timer);
         if (error) reject(error);
         else resolve(mergeSamples(chunks));
         live?.close();
       };
-      const timeout = window.setTimeout(() => finish(new Error("教练语音加载超时")), TTS_TIMEOUT_MS);
+      const timer = window.setTimeout(() => finish(new Error("教练语音加载超时")), timeout);
       live = new GeminiLiveClient(apiKey, {
         onReady: () => {
-          live.sendClientContent(`Read this English sentence aloud exactly as written, word for word, and add nothing else: ${JSON.stringify(text)}`);
+          const prompt = continuous
+            ? `Read the following English passage aloud as one continuous, natural broadcast. Keep going smoothly from the first sentence to the last without stopping between sentences, without greetings, commentary or extra words: ${JSON.stringify(text)}`
+            : `Read this English sentence aloud exactly as written, word for word, and add nothing else: ${JSON.stringify(text)}`;
+          live.sendClientContent(prompt);
         },
         onAudio: (audio) => {
           try {
@@ -171,9 +222,7 @@ function createDictationAudio({ getStatus }) {
         },
         onTurnComplete: () => finish(chunks.length ? null : new Error("教练没有返回音频")),
         onError: (error) => finish(error || new Error("教练语音连接失败")),
-        onClose: ({ manual }) => {
-          if (!manual && !settled) finish(new Error("教练语音连接中断"));
-        },
+        onClose: () => finish(new Error("教练语音连接中断")),
       });
       activeLive = live;
       live.connect({
@@ -184,6 +233,38 @@ function createDictationAudio({ getStatus }) {
         systemInstruction: COACH_VOICE_INSTRUCTION,
       }).catch((error) => finish(error));
     });
+  }
+
+  async function buildPassageBuffer(article, text, prefs, token) {
+    const key = passageKeyFor(article, prefs);
+    const cached = passageCache.get(key);
+    if (cached) return cached;
+    const audioContext = await ensureContext();
+    if (!audioContext) throw new Error("浏览器不支持连续音频播放");
+    getStatus?.("正在一次性合成整篇原声…");
+    try {
+      const samples = await synthesize(text, { continuous: true, timeout: 75000 });
+      if (token !== runToken) return null;
+      if (!samples?.length) throw new Error("整篇原声为空");
+      const buffer = makeBuffer(samples, audioContext);
+      cacheBuffer(key, buffer);
+      return buffer;
+    } catch {
+      if (token !== runToken) return null;
+      getStatus?.("整篇一次合成未完成，正在预合成并拼接原声…");
+      const chunks = [];
+      for (const sentence of article.sentences) {
+        if (token !== runToken) return null;
+        const samples = await synthesize(sentence.text, { timeout: 25000 });
+        if (!samples?.length) throw new Error("预合成片段为空");
+        chunks.push(samples);
+      }
+      if (token !== runToken) return null;
+      const merged = joinAudioSamplesWithGaps(chunks, { sampleRate: 24000, gapSeconds: 0.25 });
+      const buffer = makeBuffer(merged, audioContext);
+      cacheBuffer(key, buffer);
+      return buffer;
+    }
   }
 
   async function playSystem(text, rate, token) {
@@ -204,11 +285,85 @@ function createDictationAudio({ getStatus }) {
       activeResolve = resolve;
       item.onend = item.onerror = () => {
         if (activeResolve === resolve) activeResolve = null;
-        if (utterance === item) utterance = null;
+        if (sentenceUtterance === item) sentenceUtterance = null;
         resolve(duration);
       };
-      utterance = item;
+      sentenceUtterance = item;
       synthesis.speak(item);
+    });
+  }
+
+  function currentPassagePosition(playback) {
+    if (playback.system) return playback.elapsed;
+    if (playback.paused) return playback.offset;
+    if (!context) return playback.offset;
+    return Math.min(playback.duration, playback.offset + (context.currentTime - playback.startedAt) * playback.rate);
+  }
+
+  function startPassageTimer(playback) {
+    window.clearInterval(playback.timer);
+    playback.timer = window.setInterval(() => {
+      if (!activePassage || activePassage !== playback || playback.paused) return;
+      if (playback.system) {
+        playback.elapsed = Math.min(playback.duration, playback.elapsed + 0.1);
+      }
+      const position = currentPassagePosition(playback);
+      playback.onProgress?.(Math.min(1, position / playback.duration), position, playback.duration);
+    }, 100);
+  }
+
+  function startPassageSource(playback, offset) {
+    const audioContext = context;
+    if (!audioContext) {
+      settlePassage(playback, 0);
+      return;
+    }
+    const node = audioContext.createBufferSource();
+    playback.source = node;
+    node.buffer = playback.buffer;
+    node.playbackRate.value = playback.rate;
+    node.connect(audioContext.destination);
+    playback.offset = Math.max(0, Math.min(offset, playback.duration));
+    playback.startedAt = audioContext.currentTime;
+    playback.paused = false;
+    node.addEventListener("ended", () => {
+      if (playback.source !== node) return;
+      playback.source = null;
+      playback.onProgress?.(1, playback.duration, playback.duration);
+      settlePassage(playback, playback.duration);
+    }, { once: true });
+    node.start(0, playback.offset);
+    startPassageTimer(playback);
+    playback.onProgress?.(playback.offset / playback.duration, playback.offset, playback.duration);
+  }
+
+  function playSystemPassage(text, rate, token, onProgress) {
+    if (token !== runToken) return 0;
+    const synthesis = window.speechSynthesis;
+    if (!synthesis || !window.SpeechSynthesisUtterance) {
+      getStatus?.("当前浏览器不支持语音播放。");
+      return 0;
+    }
+    const duration = estimateDuration(text, rate);
+    return new Promise((resolve) => {
+      const playback = {
+        system: true, paused: false, duration, rate, elapsed: 0, timer: null,
+        resolve, onProgress, settled: false, utterance: null,
+      };
+      const item = new SpeechSynthesisUtterance(text);
+      item.lang = "en-US";
+      item.rate = Math.min(2, rate * 0.9);
+      item.voice = pickSystemVoice(synthesis.getVoices());
+      item.onend = item.onerror = () => {
+        playback.onProgress?.(1, duration, duration);
+        settlePassage(playback, duration);
+      };
+      playback.utterance = item;
+      activePassage = playback;
+      synthesis.cancel();
+      synthesis.speak(item);
+      onProgress?.(0, 0, duration);
+      startPassageTimer(playback);
     });
   }
 
@@ -216,7 +371,7 @@ function createDictationAudio({ getStatus }) {
     stop();
     const token = runToken;
     const prefs = getPreferences();
-    const key = cacheKey(text, prefs);
+    const key = sentenceCacheKey(text, prefs);
     let buffer = cache.get(key);
     if (!buffer && !geminiUnavailable && getApiKey()) {
       getStatus?.("正在加载教练原声…");
@@ -229,8 +384,7 @@ function createDictationAudio({ getStatus }) {
           return playSystem(text, rate, token);
         }
         if (!samples?.length) throw new Error("教练没有返回音频");
-        buffer = audioContext.createBuffer(1, samples.length, 24000);
-        buffer.copyToChannel(samples, 0);
+        buffer = makeBuffer(samples, audioContext);
         cacheBuffer(key, buffer);
       } catch {
         if (token !== runToken) return 0;
@@ -240,42 +394,146 @@ function createDictationAudio({ getStatus }) {
       }
     }
     if (token !== runToken) return 0;
-    if (!buffer) {
-      return playSystem(text, rate, token);
-    }
+    if (!buffer) return playSystem(text, rate, token);
     const audioContext = await ensureContext();
     if (!audioContext) return playSystem(text, rate, token);
     if (token !== runToken) return 0;
     const duration = buffer.duration / rate;
     return new Promise((resolve) => {
       try {
-        source = audioContext.createBufferSource();
-        source.buffer = buffer;
-        source.playbackRate.value = rate;
-        source.connect(audioContext.destination);
+        sentenceSource = audioContext.createBufferSource();
+        sentenceSource.buffer = buffer;
+        sentenceSource.playbackRate.value = rate;
+        sentenceSource.connect(audioContext.destination);
         activeResolve = resolve;
-        source.addEventListener("ended", () => {
-          if (source) {
-            try { source.disconnect(); } catch { }
-            source = null;
+        sentenceSource.addEventListener("ended", () => {
+          if (sentenceSource) {
+            try { sentenceSource.disconnect(); } catch { }
+            sentenceSource = null;
           }
           if (activeResolve === resolve) activeResolve = null;
           resolve(duration);
         }, { once: true });
-        source.start();
+        sentenceSource.start();
       } catch {
         resolve(0);
       }
     });
   }
 
+  async function playPassage({ article, text, rate = 1, onProgress } = {}) {
+    stop();
+    const token = runToken;
+    const prefs = getPreferences();
+    let buffer = passageCache.get(passageKeyFor(article, prefs));
+    if (!buffer && !geminiUnavailable && getApiKey()) {
+      try {
+        buffer = await buildPassageBuffer(article, text, prefs, token);
+      } catch {
+        if (token !== runToken) return 0;
+        geminiUnavailable = true;
+        getStatus?.("整篇教练原声不可用，已切换系统连续朗读。");
+        return playSystemPassage(text, rate, token, onProgress);
+      }
+    }
+    if (token !== runToken) return 0;
+    if (!buffer) return playSystemPassage(text, rate, token, onProgress);
+    const audioContext = await ensureContext();
+    if (!audioContext) return playSystemPassage(text, rate, token, onProgress);
+    if (token !== runToken) return 0;
+    return new Promise((resolve) => {
+      const playback = {
+        system: false, buffer, duration: buffer.duration, rate, offset: 0,
+        startedAt: 0, paused: false, source: null, timer: null, resolve,
+        onProgress, settled: false,
+      };
+      activePassage = playback;
+      getStatus?.("");
+      startPassageSource(playback, 0);
+    });
+  }
+
+  function pausePassage() {
+    const playback = activePassage;
+    if (!playback || playback.paused) return false;
+    if (playback.system) {
+      window.speechSynthesis?.pause();
+      playback.paused = true;
+      return true;
+    }
+    const position = currentPassagePosition(playback);
+    playback.offset = position;
+    playback.paused = true;
+    const node = playback.source;
+    playback.source = null;
+    if (node) {
+      try { node.stop(); } catch { }
+      try { node.disconnect(); } catch { }
+    }
+    window.clearInterval(playback.timer);
+    playback.onProgress?.(Math.min(1, position / playback.duration), position, playback.duration);
+    return true;
+  }
+
+  function resumePassage() {
+    const playback = activePassage;
+    if (!playback || !playback.paused) return false;
+    if (playback.system) {
+      window.speechSynthesis?.resume();
+      playback.paused = false;
+      startPassageTimer(playback);
+      return true;
+    }
+    playback.paused = false;
+    startPassageSource(playback, playback.offset);
+    return true;
+  }
+
+  function setPassageRate(rate) {
+    const playback = activePassage;
+    if (!playback) return false;
+    if (playback.system) {
+      playback.rate = rate;
+      return true;
+    }
+    const position = currentPassagePosition(playback);
+    const wasPaused = playback.paused;
+    const node = playback.source;
+    playback.source = null;
+    if (node) {
+      try { node.stop(); } catch { }
+      try { node.disconnect(); } catch { }
+    }
+    window.clearInterval(playback.timer);
+    playback.rate = rate;
+    playback.offset = position;
+    if (!wasPaused) startPassageSource(playback, position);
+    return true;
+  }
+
   function durationFor(text, rate = 1) {
     const prefs = getPreferences();
-    const buffer = cache.get(cacheKey(text, prefs));
+    const buffer = cache.get(sentenceCacheKey(text, prefs));
     return buffer ? buffer.duration / rate : estimateDuration(text, rate);
   }
 
-  return { play, stop, durationFor, ensureContext };
+  function passageDuration(article, rate = 1) {
+    const prefs = getPreferences();
+    const buffer = passageCache.get(passageKeyFor(article, prefs));
+    return buffer ? buffer.duration / rate : estimateDuration(buildDictationPassageText(article), rate);
+  }
+
+  return {
+    play,
+    playPassage,
+    pausePassage,
+    resumePassage,
+    setPassageRate,
+    durationFor,
+    passageDuration,
+    ensureContext,
+    stop,
+  };
 }
 
 export function createDictationView({ mount, showToast = () => {} } = {}) {
@@ -303,7 +561,11 @@ export function createDictationView({ mount, showToast = () => {} } = {}) {
     completed: false,
     sentenceAccuracies: {},
     playing: false,
+    paused: false,
     playRun: 0,
+    passageProgress: 0,
+    passagePosition: 0,
+    passageDuration: 0,
     audioStatus: "",
     focusInput: false,
     recordingActive: false,
@@ -333,6 +595,20 @@ export function createDictationView({ mount, showToast = () => {} } = {}) {
     state.audioStatus = message || "";
     const element = mount.querySelector("[data-audio-status]");
     if (element) element.textContent = state.audioStatus;
+  }
+
+  function updatePassageProgressDom() {
+    const percent = Math.round(Math.max(0, Math.min(1, state.passageProgress || 0)) * 100);
+    const progress = mount.querySelector("[data-passage-progress]");
+    if (progress) {
+      progress.setAttribute("aria-valuenow", String(percent));
+      const fill = progress.querySelector("span");
+      if (fill) fill.style.width = `${percent}%`;
+    }
+    const position = mount.querySelector("[data-passage-position]");
+    if (position) position.textContent = formatMediaTime(state.passagePosition);
+    const duration = mount.querySelector("[data-passage-duration]");
+    if (duration) duration.textContent = state.passageDuration ? formatMediaTime(state.passageDuration) : "--:--";
   }
 
   function currentSentence() {
@@ -460,14 +736,26 @@ export function createDictationView({ mount, showToast = () => {} } = {}) {
   }
 
   function stepOneMarkup() {
+    const action = state.playing ? (state.paused ? "resume-audio" : "pause-audio") : "play-all";
+    const label = state.playing ? (state.paused ? "继续播放全文" : "暂停播放全文") : "播放全文";
+    const buttonIcon = state.playing && !state.paused ? "pause" : "play";
+    const progress = Math.max(0, Math.min(1, state.passageProgress || 0));
+    const percent = Math.round(progress * 100);
     return `
       <section class="dictation-panel dictation-blind">
         <div class="dictation-blind-card">
-          <button class="dictation-play-big${state.playing ? " is-playing" : ""}" type="button" data-action="${state.playing ? "stop-audio" : "play-all"}" aria-label="${state.playing ? "停止播放" : "播放全文"}">${icon(state.playing ? "volume-off" : "play")}</button>
-          <p class="dictation-panel-title">${state.playing ? "正在播放全文…" : "全文盲听"}</p>
-          <p class="dictation-panel-copy">原文已隐藏。先听两遍，抓住大意、语气和意群边界。</p>
+          <button class="dictation-play-big${state.playing ? " is-playing" : ""}" type="button" data-action="${action}" aria-label="${label}">${icon(buttonIcon)}</button>
+          <p class="dictation-panel-title">${state.playing ? (state.paused ? "已暂停，继续听完整段" : "整篇原声播放中…") : "全文盲听"}</p>
+          <p class="dictation-panel-copy">原文已隐藏。整篇会像真实广播一样一口气读完，不用等一句一句加载。</p>
           ${rateButtons()}
-          <p class="dictation-pass-count">已听 <strong>${state.heard}</strong> 遍</p>
+          <div class="dictation-full-progress" data-passage-progress role="progressbar" aria-label="全文播放进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${percent}">
+            <span style="width: ${percent}%"></span>
+          </div>
+          <div class="dictation-full-times"><span data-passage-position>${formatMediaTime(state.passagePosition)}</span><span data-passage-duration>${state.passageDuration ? formatMediaTime(state.passageDuration) : "--:--"}</span></div>
+          <div class="dictation-blind-meta">
+            <p class="dictation-pass-count">已听 <strong>${state.heard}</strong> 遍</p>
+            ${state.playing ? '<button class="dictation-tool" type="button" data-action="stop-audio">停止</button>' : ""}
+          </div>
           <p class="dictation-audio-status" data-audio-status>${escapeHTML(state.audioStatus)}</p>
         </div>
         <button class="primary-button dictation-next" type="button" data-action="go-step2">开始逐句听写 ${icon("arrow")}</button>
@@ -577,7 +865,7 @@ export function createDictationView({ mount, showToast = () => {} } = {}) {
 
   function originalDurationSeconds() {
     if (!state.article) return 0;
-    return state.article.sentences.reduce((sum, sentence) => sum + audio.durationFor(sentence.text, 1), 0);
+    return audio.passageDuration(state.article, 1);
   }
 
 
@@ -731,7 +1019,11 @@ export function createDictationView({ mount, showToast = () => {} } = {}) {
     state.wordbank = false;
     state.mask = false;
     state.playing = false;
+    state.paused = false;
     state.playRun += 1;
+    state.passageProgress = 0;
+    state.passagePosition = 0;
+    state.passageDuration = 0;
     state.audioStatus = "";
     state.notice = notice;
     state.completed = (state.progress.completed || []).some((entry) => entry.id === article.id);
@@ -824,27 +1116,77 @@ export function createDictationView({ mount, showToast = () => {} } = {}) {
     state.playRun += 1;
     const run = state.playRun;
     state.playing = true;
-    setAudioStatus("准备播放全文…");
+    state.paused = false;
+    state.passageProgress = 0;
+    state.passagePosition = 0;
+    state.passageDuration = 0;
+    setAudioStatus("正在一次性合成整篇原声…");
     render();
-    let heardSeconds = 0;
-    for (let index = 0; index < state.article.sentences.length; index += 1) {
+    const text = buildDictationPassageText(state.article);
+    let duration = 0;
+    try {
+      duration = await audio.playPassage({
+        article: state.article,
+        text,
+        rate: state.rate,
+        onProgress: (ratio, position, total) => {
+          if (run !== state.playRun) return;
+          state.passageProgress = ratio;
+          state.passagePosition = position;
+          state.passageDuration = total;
+          updatePassageProgressDom();
+        },
+      });
+    } catch {
       if (run !== state.playRun) return;
-      setAudioStatus(`正在播放第 ${index + 1} / ${state.article.sentences.length} 句`);
-      const duration = await audio.play(state.article.sentences[index].text, state.rate);
-      if (run !== state.playRun) return;
-      heardSeconds += duration;
+      state.playing = false;
+      state.paused = false;
+      setAudioStatus("全文播放失败，请稍后再试。");
+      render();
+      return;
     }
     if (run !== state.playRun) return;
+    if (!duration) {
+      state.playing = false;
+      state.paused = false;
+      setAudioStatus("暂时无法播放全文，请检查浏览器音频权限。");
+      render();
+      return;
+    }
     state.playing = false;
+    state.paused = false;
+    state.passageDuration = duration;
+    state.passagePosition = duration;
+    state.passageProgress = 1;
+    state.listenSeconds = duration;
     state.heard += 1;
-    state.listenSeconds = heardSeconds;
     setAudioStatus("");
     render();
+  }
+
+  function pausePlayback() {
+    if (!state.playing) return;
+    if (audio.pausePassage()) {
+      state.paused = true;
+      render();
+    }
+  }
+
+  function resumePlayback() {
+    if (!state.playing || !state.paused) return;
+    if (audio.resumePassage()) {
+      state.paused = false;
+      render();
+    }
   }
 
   function stopPlayback() {
     state.playRun += 1;
     state.playing = false;
+    state.paused = false;
+    state.passageProgress = 0;
+    state.passagePosition = 0;
+    state.passageDuration = 0;
     audio.stop();
     setAudioStatus("");
     render();
@@ -854,12 +1196,24 @@ export function createDictationView({ mount, showToast = () => {} } = {}) {
     if (!state.article) return;
     state.playRun += 1;
     const run = state.playRun;
-    setAudioStatus("正在播放原声全文…");
-    for (const sentence of state.article.sentences) {
+    setAudioStatus("正在播放整篇原声…");
+    let duration = 0;
+    try {
+      duration = await audio.playPassage({
+        article: state.article,
+        text: buildDictationPassageText(state.article),
+        rate: 1,
+      });
+    } catch {
       if (run !== state.playRun) return;
-      await audio.play(sentence.text, 1);
+      setAudioStatus("整篇原声播放失败，请稍后再试。");
+      return;
     }
     if (run !== state.playRun) return;
+    if (!duration) {
+      setAudioStatus("暂时无法播放原声，请检查浏览器音频权限。");
+      return;
+    }
     setAudioStatus("");
     if (withRecording) {
       const recording = mount.querySelector("#dictation-recording-audio");
@@ -1061,6 +1415,7 @@ export function createDictationView({ mount, showToast = () => {} } = {}) {
         break;
       case "set-rate":
         state.rate = Number(target.dataset.rate) || 1;
+        audio.setPassageRate(state.rate);
         render();
         break;
       case "start-article":
@@ -1089,6 +1444,12 @@ export function createDictationView({ mount, showToast = () => {} } = {}) {
         break;
       case "stop-audio":
         stopPlayback();
+        break;
+      case "pause-audio":
+        pausePlayback();
+        break;
+      case "resume-audio":
+        resumePlayback();
         break;
       case "go-step2":
         stopPlayback();
@@ -1235,6 +1596,10 @@ export function createDictationView({ mount, showToast = () => {} } = {}) {
     audio.stop();
     state.playRun += 1;
     state.playing = false;
+    state.paused = false;
+    state.passageProgress = 0;
+    state.passagePosition = 0;
+    state.passageDuration = 0;
     state.audioStatus = "";
   }
 }

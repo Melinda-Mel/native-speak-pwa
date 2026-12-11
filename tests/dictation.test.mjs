@@ -5,14 +5,17 @@ import {
   addCompletionToProgress,
   annotateRealArticle,
   blobToBase64,
+  buildDictationPassageText,
   cleanAudioMimeType,
   createCuratedArticle,
   createCustomArticle,
   CURATED_LIBRARY,
+  dictationPassageCacheKey,
   DICTATION_TOPICS,
   dictationFavoriteCard,
   fetchSpaceflightScienceArticle,
   fetchWikipediaNewsArticle,
+  joinAudioSamplesWithGaps,
   loadRealArticle,
   normalizeShadowingScore,
   progressCount,
@@ -368,4 +371,22 @@ test("shadowing score delta and failures degrade without throwing", async () => 
   const noKey = await scoreShadowingRecording({ apiKey: "", audioBlob: blob, mimeType: "audio/webm", article });
   assert.equal(noKey.ok, false);
   assert.match(noKey.error, /Gemini Key/);
+});
+
+test("Step 1 passage text and cache identity keep the article continuous and voice-specific", () => {
+  const article = createCuratedArticle("ted", "B2");
+  const passage = buildDictationPassageText(article);
+  assert.equal(passage, article.sentences.map((sentence) => sentence.text).join(" "));
+  assert.equal(passage.includes("\n"), false);
+  const first = dictationPassageCacheKey(article, { model: "model-a", voice: "Aoede" });
+  const same = dictationPassageCacheKey(article, { model: "model-a", voice: "Aoede" });
+  const otherVoice = dictationPassageCacheKey(article, { model: "model-a", voice: "Kore" });
+  assert.equal(first, same);
+  assert.notEqual(first, otherVoice);
+  assert.match(first, /^passage::model-a::Aoede::/);
+
+  const chunks = [Float32Array.from([1, 2]), Float32Array.from([3])];
+  const merged = joinAudioSamplesWithGaps(chunks, { sampleRate: 4, gapSeconds: 0.25 });
+  assert.deepEqual(Array.from(merged), [1, 2, 0, 3]);
+  assert.equal(joinAudioSamplesWithGaps([]).length, 0);
 });
