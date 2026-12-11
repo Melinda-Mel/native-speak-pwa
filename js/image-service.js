@@ -3,7 +3,7 @@ import { getCachedPhraseImage, saveCachedPhraseImage } from "./store.js";
 export const COGVIEW_ENDPOINT = "https://open.bigmodel.cn/api/paas/v4/images/generations";
 export const COGVIEW_MODEL = "cogview-3-flash";
 export const COGVIEW_SIZE = "1152x768";
-export const CINEMATIC_FILM_PROMPT = "Cinematic 35mm American TV drama film still, authentic candid human expression, rich warm film lighting, shallow depth of field, vivid storytelling, strictly no text, no subtitles, no watermarks.";
+export const CINEMATIC_FILM_PROMPT = "Cinematic 35mm American TV drama film still, authentic candid moment, rich warm film lighting, shallow depth of field, vivid storytelling, strictly no text, no subtitles, no watermarks. Prefer cinematic street views, atmospheric interiors, symbolic everyday objects, natural light and shadow, or over-the-shoulder and hands-only framing. Avoid close-up human faces and never render a detailed frontal face.";
 
 const SCENARIO_MOOD = {
   daily: "Set it in an ordinary, warmly lit everyday home or neighborhood moment.",
@@ -34,7 +34,8 @@ function sceneDescription(phrase) {
 
 export function buildPhraseScenePrompt(phrase, scenario) {
   const mood = SCENARIO_MOOD[scenario] || "";
-  return `${CINEMATIC_FILM_PROMPT} Scene: ${sceneDescription(phrase)}.${mood ? ` ${mood}` : ""} 16:9 widescreen composition, photorealistic, expressive faces, natural body language.`;
+  const scene = sceneDescription(phrase).replace(/[.。]+$/, "");
+  return `${CINEMATIC_FILM_PROMPT} Scene: ${scene}.${mood ? ` ${mood}` : ""} 16:9 widescreen composition, photorealistic, natural body language, composition focused on the setting, gesture and atmosphere rather than a frontal face.`;
 }
 
 function abortError() {

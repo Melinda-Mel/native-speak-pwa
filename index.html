@@ -40,6 +40,7 @@
     <symbol id="i-volume-off" viewBox="0 0 24 24"><path d="M5 10v4h3l4 4V6L8 10H5Zm11-1 5 6m0-6-5 6"/></symbol>
     <symbol id="i-back" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></symbol>
     <symbol id="i-camera" viewBox="0 0 24 24"><path d="M4 8h3l1.5-2h7L17 8h3v11H4V8Z"/><circle cx="12" cy="13" r="3.5"/></symbol>
+    <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.07 0l2-2a5 5 0 0 0-7.07-7.07l-1.1 1.1M14 11a5 5 0 0 0-7.07 0l-2 2a5 5 0 0 0 7.07 7.07l1.1-1.1"/></symbol>
   </svg>
 
   <div id="app-shell">
@@ -161,6 +162,15 @@
             <p id="zhipu-result" class="connection-result" role="status" hidden></p>
           </section>
 
+          <section class="settings-section" aria-labelledby="sync-heading">
+            <div class="settings-section-heading"><svg class="icon"><use href="#i-link"/></svg><h2 id="sync-heading">一键同步到手机</h2></div>
+            <p class="field-note">把本机已保存的 Gemini 与智谱 Key 打包成一个 #setup= 链接，在手机浏览器打开即可自动填入并清除地址栏痕迹。链接里含密钥，只发给你自己的设备，不要公开分享。</p>
+            <div class="settings-actions">
+              <button id="copy-setup-link" class="secondary-button" type="button">复制本机一键同步链接</button>
+            </div>
+            <p id="setup-result" class="connection-result" role="status" hidden></p>
+          </section>
+
           <section class="settings-section" aria-labelledby="live-heading">
             <div class="settings-section-heading"><svg class="icon"><use href="#i-headphones"/></svg><h2 id="live-heading">实时通话</h2></div>
             <label for="model-select">Gemini Live 模型</label>
@@ -227,6 +237,19 @@
       <button id="mute-coach" class="round-control" type="button" aria-label="关闭教练声音" aria-pressed="false"><svg class="icon"><use href="#i-volume"/></svg><span>声音</span></button>
     </div>
   </section>
+
+  <div id="phrase-lightbox" class="phrase-lightbox" role="dialog" aria-modal="true" aria-labelledby="phrase-lightbox-en" hidden>
+    <div class="phrase-lightbox-backdrop" data-close-lightbox></div>
+    <figure class="phrase-lightbox-panel">
+      <button id="close-lightbox" class="phrase-lightbox-close" type="button" data-close-lightbox aria-label="关闭画面预览"><svg class="icon"><use href="#i-close"/></svg></button>
+      <img id="phrase-lightbox-image" class="phrase-lightbox-image" src="" alt="">
+      <figcaption class="phrase-lightbox-caption">
+        <p id="phrase-lightbox-en" class="phrase-lightbox-en"></p>
+        <p id="phrase-lightbox-meaning" class="phrase-lightbox-meaning"></p>
+        <button id="phrase-lightbox-listen" class="phrase-lightbox-listen" type="button"><svg class="icon"><use href="#i-play"/></svg>听教练朗读</button>
+      </figcaption>
+    </figure>
+  </div>
 
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
   <script type="module" src="js/app.js"></script>

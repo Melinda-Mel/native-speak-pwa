@@ -8,6 +8,7 @@ import {
   getPreferences,
   getSessions,
   getZhipuApiKey,
+  importApiKeys,
   isFavorite,
   saveApiKey,
   savePreferences,
@@ -35,6 +36,62 @@ const escapeHTML = (value = "") => String(value).replace(/[&<>'"]/g, (character)
   "&": "&amp;", "<": "&lt;", ">": "&gt;", "'": "&#39;", '"': "&quot;",
 }[character]));
 const uid = () => globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+
+function base64UrlEncode(text) {
+  const bytes = new TextEncoder().encode(String(text));
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function base64UrlDecode(text) {
+  const normalized = String(text || "").replace(/-/g, "+").replace(/_/g, "/");
+  const padded = normalized + "=".repeat((4 - (normalized.length % 4)) % 4);
+  const binary = atob(padded);
+  return new TextDecoder().decode(Uint8Array.from(binary, (character) => character.charCodeAt(0)));
+}
+
+function parseSetupPayload(hash = window.location.hash) {
+  const match = /^#setup=([A-Za-z0-9_-]+)$/.exec(String(hash || ""));
+  if (!match) return null;
+  try {
+    const payload = JSON.parse(base64UrlDecode(match[1]));
+    return payload && typeof payload === "object" && !Array.isArray(payload) ? payload : null;
+  } catch {
+    return null;
+  }
+}
+
+function importKeysFromSetupHash() {
+  const payload = parseSetupPayload();
+  if (!payload) return null;
+  const geminiKey = typeof payload.g === "string" ? payload.g.trim() : "";
+  const zhipuKey = typeof payload.z === "string" ? payload.z.trim() : "";
+  const applied = importApiKeys({ geminiKey, zhipuKey });
+  try {
+    history.replaceState(null, "", window.location.pathname + window.location.search);
+  } catch {
+    window.location.hash = "";
+  }
+  if (!applied.geminiSaved && !applied.zhipuSaved) {
+    showToast("同步链接里没有可用的 Key，请在设置页手动填写。", 6000);
+    return null;
+  }
+  showToast("已自动载入本机密钥，后续无需再输入", 6000);
+  return { ...applied, hasGemini: Boolean(geminiKey), hasZhipu: Boolean(zhipuKey) };
+}
+
+function buildSetupLink() {
+  const payload = {};
+  const geminiKey = getApiKey();
+  const zhipuKey = getZhipuApiKey();
+  if (geminiKey) payload.g = geminiKey;
+  if (zhipuKey) payload.z = zhipuKey;
+  if (!payload.g && !payload.z) return "";
+  const base = `${window.location.origin}${window.location.pathname}${window.location.search}`;
+  return `${base}#setup=${base64UrlEncode(JSON.stringify(payload))}`;
+}
+
 const NOVELTY_VOICES = new Set([
   "Albert", "Bad News", "Bahh", "Bells", "Boing", "Bubbles", "Cellos", "Eddy", "Flo", "Fred",
   "Good News", "Grandma", "Grandpa", "Jester", "Junior", "Kathy", "Organ", "Ralph", "Reed", "Rocko",
@@ -69,6 +126,8 @@ const state = {
   clearZhipuKeyArmed: false,
   phraseImageQueue: null,
   phraseImageTargets: new Map(),
+  lightboxPhraseId: null,
+  lightboxReturnFocus: null,
 };
 
 function showToast(message, duration = 4200) {
@@ -165,13 +224,23 @@ function setPhraseImageNote(phraseId, message) {
   target.note.hidden = !message;
 }
 
-function setPhraseImageLoading(phraseId, loading, message = "正在定格美剧画面…") {
+function setPhraseImageLoading(phraseId, loading, message = "定格中…") {
   const target = state.phraseImageTargets.get(phraseId);
   if (!target) return;
   target.loading.hidden = !loading;
   if (target.loadingLabel) target.loadingLabel.textContent = message;
   if (target.regen) target.regen.disabled = loading;
   if (loading) setPhraseImageNote(phraseId, "");
+}
+
+function refreshLightboxImage(phraseId) {
+  if (state.lightboxPhraseId !== phraseId) return;
+  const target = state.phraseImageTargets.get(phraseId);
+  if (!target) return;
+  const image = $("#phrase-lightbox-image");
+  if (!image) return;
+  image.src = target.img.src;
+  image.alt = target.img.alt;
 }
 
 function setPhraseImageReady(phraseId, url) {
@@ -186,6 +255,7 @@ function setPhraseImageReady(phraseId, url) {
   target.img.classList.remove("scene-fade");
   void target.img.offsetWidth;
   target.img.classList.add("scene-fade", "scene-ready");
+  refreshLightboxImage(phraseId);
 }
 
 function setPhraseImageError(phraseId, error) {
@@ -199,6 +269,36 @@ function setPhraseImageError(phraseId, error) {
       ? "生图额度暂时用尽，稍后可换一帧"
       : "AI 画面暂不可用，已保留内置插画";
   setPhraseImageNote(phraseId, message);
+}
+
+function openPhraseLightbox(index) {
+  const phrase = state.topic?.phrases[index];
+  if (!phrase) return;
+  const box = $("#phrase-lightbox");
+  const image = $("#phrase-lightbox-image");
+  const target = state.phraseImageTargets.get(phrase.id);
+  const fallback = phraseFallbackIllustration(phrase, index);
+  state.lightboxPhraseId = phrase.id;
+  state.lightboxReturnFocus = document.activeElement;
+  box.dataset.phraseIndex = String(index);
+  image.src = target?.img?.src || fallback.src;
+  image.alt = target?.img?.alt || fallback.alt;
+  $("#phrase-lightbox-en").textContent = phrase.english;
+  $("#phrase-lightbox-meaning").textContent = phrase.meaningZh;
+  box.hidden = false;
+  document.body.classList.add("lightbox-open");
+  $("#close-lightbox").focus({ preventScroll: true });
+}
+
+function closePhraseLightbox() {
+  const box = $("#phrase-lightbox");
+  if (!box || box.hidden) return;
+  box.hidden = true;
+  box.removeAttribute("data-phrase-index");
+  state.lightboxPhraseId = null;
+  document.body.classList.remove("lightbox-open");
+  state.lightboxReturnFocus?.focus?.({ preventScroll: true });
+  state.lightboxReturnFocus = null;
 }
 
 function startPhraseImageQueue(topic) {
@@ -230,6 +330,7 @@ function startPhraseImageQueue(topic) {
 function renderTopic() {
   const topic = state.topic;
   if (!topic) return;
+  if (!$("#phrase-lightbox").hidden) closePhraseLightbox();
   state.phraseImageQueue?.cancel();
   state.phraseImageQueue = null;
   state.phraseImageTargets = new Map();
@@ -251,23 +352,29 @@ function renderTopic() {
     const imageAlt = cachedImage ? `${phrase.meaningZh} 的情境画面` : illustration.alt;
     return `
     <article class="phrase-card" data-phrase-card="${index}">
-      <div class="phrase-visual">
-        <img class="phrase-scene${cachedImage ? " scene-ready" : ""}" data-phrase-image="${index}" src="${escapeHTML(imageSrc)}" data-fallback-src="${escapeHTML(illustration.src)}" data-generated="${cachedImage ? "true" : "false"}" alt="${escapeHTML(imageAlt)}" width="1152" height="720" loading="lazy" decoding="async">
-        <span class="phrase-visual-shade" aria-hidden="true"></span>
-        <span class="phrase-badge">${String(index + 1).padStart(2, "0")}</span>
-        ${phraseVisualControl(index, hasZhipuKey)}
-        <p class="phrase-visual-note" data-phrase-note="${index}" hidden></p>
-        <div class="phrase-loading" data-phrase-loading="${index}" hidden>
-          <span class="phrase-loading-beam" aria-hidden="true"></span>
-          <span data-loading-label>正在定格美剧画面…</span>
-        </div>
-        <div class="phrase-caption">
-          <button class="phrase-caption-en" type="button" data-listen-phrase="${index}" aria-label="朗读：${escapeHTML(phrase.english)}">${escapeHTML(phrase.english)}</button>
-          <button class="phrase-listen" type="button" data-listen-phrase="${index}" aria-label="听教练朗读：${escapeHTML(phrase.english)}">${icon("play")}</button>
+      <div class="phrase-row">
+        <button class="phrase-frame" type="button" data-open-phrase-frame="${index}" aria-label="放大第 ${index + 1} 句的电影画面">
+          <img class="phrase-scene${cachedImage ? " scene-ready" : ""}" data-phrase-image="${index}" src="${escapeHTML(imageSrc)}" data-fallback-src="${escapeHTML(illustration.src)}" data-generated="${cachedImage ? "true" : "false"}" alt="${escapeHTML(imageAlt)}" width="384" height="256" loading="lazy" decoding="async">
+          <span class="phrase-loading" data-phrase-loading="${index}" hidden>
+            <span class="phrase-loading-beam" aria-hidden="true"></span>
+            <span data-loading-label>定格中…</span>
+          </span>
+        </button>
+        <div class="phrase-content">
+          <div class="phrase-topline">
+            <span class="phrase-number">${String(index + 1).padStart(2, "0")}</span>
+            ${phraseVisualControl(index, hasZhipuKey)}
+          </div>
+          <p class="phrase-english">${escapeHTML(phrase.english)}</p>
+          <p class="phrase-meaning">${escapeHTML(phrase.meaningZh)}</p>
+          <div class="phrase-actions">
+            <button class="phrase-action phrase-listen" type="button" data-listen-phrase="${index}" aria-label="听教练朗读：${escapeHTML(phrase.english)}">${icon("play")}<span>朗读</span></button>
+            <button class="phrase-action phrase-toggle" type="button" aria-expanded="false" aria-controls="phrase-detail-${index}" data-phrase-toggle="${index}"><span>展开</span>${icon("chevron")}</button>
+          </div>
+          <p class="phrase-image-note" data-phrase-note="${index}" hidden></p>
         </div>
       </div>
-      <div class="phrase-body">
-        <p class="phrase-meaning">${escapeHTML(phrase.meaningZh)}</p>
+      <div id="phrase-detail-${index}" class="phrase-detail" hidden>
         <p class="phrase-nuance"><span>地道在哪</span>${escapeHTML(phrase.nuanceTip)}</p>
         <p class="phrase-example"><span>Example</span>${escapeHTML(phrase.example)}</p>
       </div>
@@ -284,7 +391,7 @@ function renderTopic() {
       img: card.querySelector(".phrase-scene"),
       loading: card.querySelector(".phrase-loading"),
       loadingLabel: card.querySelector("[data-loading-label]"),
-      note: card.querySelector(".phrase-visual-note"),
+      note: card.querySelector("[data-phrase-note]"),
       regen: card.querySelector(".phrase-regen"),
     };
     target.img.addEventListener("error", () => {
@@ -293,6 +400,7 @@ function renderTopic() {
       target.img.src = target.img.dataset.fallbackSrc;
       target.img.alt = phraseFallbackIllustration(phrase, index).alt;
       setPhraseImageNote(phrase.id, "AI 画面加载失败，已先用内置插画");
+      refreshLightboxImage(phrase.id);
     });
     return [phrase.id, target];
   }).filter(Boolean));
@@ -320,7 +428,7 @@ function speakEnglish(text, button) {
     utterance.lang = "en-US";
     utterance.rate = 0.88;
     utterance.voice = selectEnglishVoice(voices);
-    $$(".listen-phrase.playing, .phrase-listen.playing, .phrase-caption-en.playing, #preview-voice.playing, .recast-listen-button.playing").forEach((item) => item.classList.remove("playing"));
+    $$(".listen-phrase.playing, .phrase-listen.playing, .phrase-lightbox-listen.playing, #preview-voice.playing, .recast-listen-button.playing").forEach((item) => item.classList.remove("playing"));
     button?.classList.add("playing");
     utterance.onend = utterance.onerror = () => button?.classList.remove("playing");
     synthesis.speak(utterance);
@@ -1329,6 +1437,22 @@ function bindEvents() {
   });
   $("#refresh-topic").addEventListener("click", () => void loadTopic({ force: true }));
   $("#phrase-list").addEventListener("click", async (event) => {
+    const frame = event.target.closest("[data-open-phrase-frame]");
+    if (frame) {
+      openPhraseLightbox(Number(frame.dataset.openPhraseFrame));
+      return;
+    }
+    const toggle = event.target.closest("[data-phrase-toggle]");
+    if (toggle) {
+      const index = toggle.dataset.phraseToggle;
+      const expanded = toggle.getAttribute("aria-expanded") === "true";
+      toggle.setAttribute("aria-expanded", String(!expanded));
+      const label = toggle.querySelector("span");
+      if (label) label.textContent = expanded ? "展开" : "收起";
+      const detail = $(`#phrase-detail-${index}`);
+      if (detail) detail.hidden = expanded;
+      return;
+    }
     const regen = event.target.closest("[data-regenerate-phrase]");
     if (regen) {
       const index = Number(regen.dataset.regeneratePhrase);
@@ -1340,7 +1464,7 @@ function bindEvents() {
         showView("settings");
         return;
       }
-      setPhraseImageLoading(phrase.id, true, "正在换一帧…");
+      setPhraseImageLoading(phrase.id, true, "换帧中…");
       try {
         const url = await generatePhraseSceneImage({
           apiKey,
@@ -1360,6 +1484,51 @@ function bindEvents() {
       const phrase = state.topic.phrases[Number(listen.dataset.listenPhrase)];
       if (phrase) void speakWithCoachVoice(phrase.english, listen);
     }
+  });
+  $("#phrase-lightbox").addEventListener("click", (event) => {
+    if (event.target.closest("[data-close-lightbox]")) closePhraseLightbox();
+  });
+  $("#phrase-lightbox-listen").addEventListener("click", () => {
+    const index = Number($("#phrase-lightbox").dataset.phraseIndex);
+    const phrase = state.topic?.phrases[index];
+    if (phrase) void speakWithCoachVoice(phrase.english, $("#phrase-lightbox-listen"));
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !$("#phrase-lightbox").hidden) closePhraseLightbox();
+  });
+  $("#copy-setup-link").addEventListener("click", async () => {
+    const link = buildSetupLink();
+    const result = $("#setup-result");
+    if (!link) {
+      result.textContent = "还没有保存 Key。请先保存 Gemini 或智谱 Key，再复制同步链接。";
+      result.className = "connection-result error";
+      result.hidden = false;
+      return;
+    }
+    let copied = false;
+    try {
+      await navigator.clipboard.writeText(link);
+      copied = true;
+    } catch {
+      copied = false;
+    }
+    if (!copied) {
+      const field = document.createElement("textarea");
+      field.value = link;
+      field.setAttribute("readonly", "");
+      field.style.position = "fixed";
+      field.style.opacity = "0";
+      document.body.append(field);
+      field.select();
+      try { copied = document.execCommand("copy"); } catch { copied = false; }
+      field.remove();
+    }
+    result.textContent = copied
+      ? "同步链接已复制。链接含密钥，只发给你自己的设备。"
+      : "复制失败，请检查浏览器剪贴板权限后重试。";
+    result.className = `connection-result ${copied ? "success" : "error"}`;
+    result.hidden = false;
+    showToast(copied ? "一键同步链接已复制。" : "复制失败，请检查剪贴板权限。", 5000);
   });
   $("#start-call").addEventListener("click", startCall);
   $("#end-call").addEventListener("click", () => void endCall());
@@ -1496,6 +1665,7 @@ function bindEvents() {
 }
 
 async function init() {
+  const imported = importKeysFromSetupHash();
   renderDate();
   renderPreferenceControls();
   renderSettingsOptions();
@@ -1506,7 +1676,7 @@ async function init() {
     if (document.readyState === "complete") register();
     else window.addEventListener("load", register, { once: true });
   }
-  await loadTopic();
+  await loadTopic({ force: Boolean(imported?.hasGemini) });
 }
 
 void init();

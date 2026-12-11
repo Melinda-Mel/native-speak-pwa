@@ -75,6 +75,12 @@ export function saveZhipuApiKey(value) {
   }
 }
 
+export function importApiKeys({ geminiKey = "", zhipuKey = "" } = {}) {
+  const geminiSaved = typeof geminiKey === "string" && geminiKey.trim() ? saveApiKey(geminiKey) : false;
+  const zhipuSaved = typeof zhipuKey === "string" && zhipuKey.trim() ? saveZhipuApiKey(zhipuKey) : false;
+  return { geminiSaved, zhipuSaved };
+}
+
 export function normalizePhraseImageKey(value) {
   return String(value || "")
     .toLowerCase()
