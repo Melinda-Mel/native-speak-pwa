@@ -19,196 +19,211 @@ export const DICTATION_DIFFICULTIES = [
 
 const TOPIC_IDS = new Set(DICTATION_TOPICS.map((topic) => topic.id));
 
-const OFFLINE_ARTICLES = {
-  news: {
-    title: "Library hours stretch into the evening",
+// Twelve real excerpts from public speeches, interviews and open knowledge
+// sources. The texts are kept as exact quotations; only the teaching
+// annotations are added later (and Gemini is never allowed to rewrite them).
+export const CURATED_LIBRARY = [
+  {
+    id: "curated-ted-jobs-2005",
+    topic: "ted",
+    title: "Stay hungry, stay foolish",
+    speaker: "Steve Jobs",
+    year: 2005,
+    sourceLabel: "来源：Stanford 2005 · Steve Jobs",
+    sourceUrl: "https://news.stanford.edu/2005/06/12/youve-got-find-love-jobs-says/",
     sentences: [
-      {
-        text: "The city's public libraries are extending their opening hours to nine in the evening.",
-        chunks: ["The city's public libraries", "are extending their opening hours", "to nine in the evening."],
-        zh: "市立公共图书馆将开放时间延长到晚上九点。",
-        listeningTrap: "extending their 连读成 /ɪkˈstendɪŋ ðeər/，their 的 th 轻而快，不要漏掉。",
-        keyExpr: { phrase: "extend opening hours", zh: "延长开放时间" },
-      },
-      {
-        text: "The change follows a six-month pilot that drew thousands of after-work visitors.",
-        chunks: ["The change follows a six-month pilot", "that drew thousands of after-work visitors."],
-        zh: "这一变化源于一项为期六个月的试点，试点吸引了数千名下班后的访客。",
-        listeningTrap: "six-month pilot 中 t 与 p 相邻，别自己加一个元音；after-work 连读成 /ˈæftərwɜːrk/。",
-        keyExpr: { phrase: "follow a pilot", zh: "在一项试点之后推出" },
-      },
-      {
-        text: "Officials say the later closing time gives residents a quiet place to study and unwind.",
-        chunks: ["Officials say the later closing time", "gives residents a quiet place", "to study and unwind."],
-        zh: "官员表示，更晚的闭馆时间给居民提供了一个安静学习、放松的地方。",
-        listeningTrap: "gives residents a 三个词连贯，/z/ 与 /r/ 之间不要断开；study and unwind 的 and 会弱读。",
-        keyExpr: { phrase: "a quiet place to unwind", zh: "一个安静放松的地方" },
-      },
-      {
-        text: "The extra hours will initially apply to five branches in the city centre.",
-        chunks: ["The extra hours", "will initially apply", "to five branches in the city centre."],
-        zh: "延长后的开放时间最初将适用于市中心的五家分馆。",
-        listeningTrap: "initially 重音在第二音节 /ɪˈnɪʃəli/；apply to 连读成 /əˈplaɪ tə/。",
-        keyExpr: { phrase: "initially apply to", zh: "最初适用于" },
-      },
-      {
-        text: "A small café area in each building will stay open alongside the reading rooms.",
-        chunks: ["A small café area in each building", "will stay open", "alongside the reading rooms."],
-        zh: "每栋建筑里的小咖啡区将与阅览室一同保持开放。",
-        listeningTrap: "café area 连读成 /kæˈfeɪ ˈeriə/；alongside 的重音在第二音节。",
-        keyExpr: { phrase: "alongside the reading rooms", zh: "与阅览室一同开放" },
-      },
-      {
-        text: "Residents can check the new timetable on the council's website.",
-        chunks: ["Residents can check the new timetable", "on the council's website."],
-        zh: "居民可以在市议会网站上查看新的开放时间表。",
-        listeningTrap: "can 在句中弱读成 /kən/；council's website 的 s 与 w 连读。",
-        keyExpr: { phrase: "check the timetable", zh: "查看时间表" },
-      },
+      "I am honored to be with you today at your commencement from one of the finest universities in the world.",
+      "I never graduated from college.",
+      "Truth be told, this is the closest I've ever gotten to a college graduation.",
+      "Today I want to tell you three stories from my life.",
+      "That's it.",
+      "No big deal.",
+      "Just three stories.",
     ],
   },
-  science: {
-    title: "Why city trees cool the streets",
+  {
+    id: "curated-ted-emma-watson-2014",
+    topic: "ted",
+    title: "Gender equality is your issue too",
+    speaker: "Emma Watson",
+    year: 2014,
+    sourceLabel: "来源：UN HeForShe 2014 · Emma Watson",
+    sourceUrl: "https://www.unwomen.org/en/news/stories/2014/9/emma-watson-speech-at-the-heforshe-campaign-launch",
     sentences: [
-      {
-        text: "Trees cool city streets by releasing water vapour through their leaves.",
-        chunks: ["Trees cool city streets", "by releasing water vapour", "through their leaves."],
-        zh: "树木通过叶片释放水蒸气，为城市街道降温。",
-        listeningTrap: "releasing water 连读，water 的美式发音带闪音 /ˈwɔːtər/；through their 的 th 连续出现。",
-        keyExpr: { phrase: "release water vapour", zh: "释放水蒸气" },
-      },
-      {
-        text: "This process, known as transpiration, works a little like sweating.",
-        chunks: ["This process, known as transpiration,", "works a little like sweating."],
-        zh: "这个过程叫作蒸腾作用，原理有点像出汗。",
-        listeningTrap: "process, known as 中 known as 连读成 /noʊn əz/；transpiration 重音在第三音节。",
-        keyExpr: { phrase: "known as", zh: "被称为" },
-      },
-      {
-        text: "A single mature tree can move dozens of litres of water into the air each day.",
-        chunks: ["A single mature tree", "can move dozens of litres of water", "into the air each day."],
-        zh: "一棵成熟的树每天能把数十升水送入空气中。",
-        listeningTrap: "dozens of 弱读成 /ˈdʌzənz əv/；litres of water 中 of 的 v 很轻。",
-        keyExpr: { phrase: "dozens of litres", zh: "数十升" },
-      },
-      {
-        text: "The shade from its branches also keeps asphalt and concrete from heating up.",
-        chunks: ["The shade from its branches", "also keeps asphalt and concrete", "from heating up."],
-        zh: "树枝投下的阴影也能阻止沥青和混凝土升温。",
-        listeningTrap: "asphalt and concrete 三词连读，and 弱读；heating up 有连读 /ˈhiːtɪŋ ʌp/。",
-        keyExpr: { phrase: "keep something from heating up", zh: "防止某物升温" },
-      },
-      {
-        text: "Researchers found that streets with continuous tree cover were several degrees cooler.",
-        chunks: ["Researchers found", "that streets with continuous tree cover", "were several degrees cooler."],
-        zh: "研究人员发现，拥有连续树冠的街道温度低了好几度。",
-        listeningTrap: "found that 中 d 与 th 相接，只做口型不重读；continuous 重音在第二音节。",
-        keyExpr: { phrase: "continuous tree cover", zh: "连续的树冠覆盖" },
-      },
-      {
-        text: "Planting the right species in the right place matters as much as planting more trees.",
-        chunks: ["Planting the right species in the right place", "matters as much as", "planting more trees."],
-        zh: "在合适的地方种合适的树种，和种更多的树同样重要。",
-        listeningTrap: "matters as much as 连成一片，as 弱读；species 的 /ʃ/ 不要发成 /s/。",
-        keyExpr: { phrase: "matters as much as", zh: "和……同样重要" },
-      },
+      "I am reaching out to you because I need your help.",
+      "We want to end gender inequality, and to do this we need everyone involved.",
+      "This is the first campaign of its kind at the UN.",
+      "We want to try and galvanize as many men and boys as possible to be advocates for change.",
+      "And we don't just want to talk about it, we want to make sure it is tangible.",
     ],
   },
-  interview: {
-    title: "A chef on learning to slow down",
+  {
+    id: "curated-ted-jk-rowling-2008",
+    topic: "ted",
+    title: "The fringe benefits of failure",
+    speaker: "J.K. Rowling",
+    year: 2008,
+    sourceLabel: "来源：Harvard 2008 · J.K. Rowling",
+    sourceUrl: "https://news.harvard.edu/gazette/story/2008/06/text-of-j-k-rowling-speech/",
     sentences: [
-      {
-        text: "I used to think a busy kitchen was the only place I could feel at home.",
-        chunks: ["I used to think", "a busy kitchen was the only place", "I could feel at home."],
-        zh: "我以前觉得，忙碌的厨房是我唯一能感到自在的地方。",
-        listeningTrap: "used to 读成 /ˈjuːstə/，d 不单独发音；could feel 的 d 与 f 相接很轻。",
-        keyExpr: { phrase: "feel at home", zh: "感到自在、宾至如归" },
-      },
-      {
-        text: "Then I opened a tiny restaurant with just eight tables and everything changed.",
-        chunks: ["Then I opened a tiny restaurant", "with just eight tables", "and everything changed."],
-        zh: "后来我开了一家只有八张桌子的小餐馆，一切都变了。",
-        listeningTrap: "opened a 连读成 /ˈoʊpənd ə/；just eight 的 t 与 e 连读。",
-        keyExpr: { phrase: "everything changed", zh: "一切都变了" },
-      },
-      {
-        text: "Honestly, I had to learn to slow down before the food started to taste better.",
-        chunks: ["Honestly, I had to learn to slow down", "before the food", "started to taste better."],
-        zh: "说实话，我得先学会慢下来，食物的味道才开始变好。",
-        listeningTrap: "had to 读成 /ˈhætə/；started to 的 d 与 t 合成一个轻促的音。",
-        keyExpr: { phrase: "slow down", zh: "放慢节奏" },
-      },
-      {
-        text: "Now I spend more time talking to the farmers who grow what we serve.",
-        chunks: ["Now I spend more time", "talking to the farmers", "who grow what we serve."],
-        zh: "现在我会花更多时间和种植我们所供应食材的农民聊天。",
-        listeningTrap: "talking to 连读成 /ˈtɔːkɪŋ tə/；what we 的 t 与 w 连接。",
-        keyExpr: { phrase: "grow what we serve", zh: "种植我们所供应的食材" },
-      },
-      {
-        text: "That connection shows up on the plate in ways I never expected.",
-        chunks: ["That connection shows up on the plate", "in ways I never expected."],
-        zh: "这种联系以我从未想过的方式呈现在餐盘上。",
-        listeningTrap: "shows up on 连成 /ʃoʊz ʌp ɑːn/；never expected 的 r 与 e 连读。",
-        keyExpr: { phrase: "show up on the plate", zh: "呈现在餐盘上" },
-      },
-      {
-        text: "The business is smaller, but the team is happier and the guests can feel it.",
-        chunks: ["The business is smaller,", "but the team is happier", "and the guests can feel it."],
-        zh: "生意规模小了，但团队更快乐，客人也能感受到。",
-        listeningTrap: "but the 的 t 几乎不发音；guests can 的 ts 与 k 相接。",
-        keyExpr: { phrase: "the guests can feel it", zh: "客人能感受到" },
-      },
+      "It is impossible to live without failing at something, unless you live so cautiously that you might as well not have lived at all—in which case, you fail by default.",
+      "The knowledge that you have emerged wiser and stronger from setbacks means that you are, ever after, secure in your ability to survive.",
+      "You will never truly know yourself, or the strength of your relationships, until both have been tested by adversity.",
+      "Such knowledge is a true gift, for all that it is painfully won, and it has been worth more than any qualification I ever earned.",
+      "So given a Time Turner, I would tell my 21-year-old self that personal happiness lies in knowing that life is not a check-list of acquisition or achievement.",
     ],
   },
-  ted: {
-    title: "The quiet power of small habits",
+  {
+    id: "curated-interview-feynman-1981",
+    topic: "interview",
+    title: "The pleasure of finding things out",
+    speaker: "Richard Feynman",
+    year: 1981,
+    sourceLabel: "来源：BBC 1981 · Richard Feynman",
+    sourceUrl: "https://www.bbc.co.uk/programmes/p018dvyg",
     sentences: [
-      {
-        text: "Most of us believe that big changes require big decisions.",
-        chunks: ["Most of us believe", "that big changes", "require big decisions."],
-        zh: "我们大多数人都相信，巨大的改变需要巨大的决定。",
-        listeningTrap: "Most of us 连读成 /moʊst əv əs/；require 重音在第二音节。",
-        keyExpr: { phrase: "require big decisions", zh: "需要重大的决定" },
-      },
-      {
-        text: "But the research tells a different story.",
-        chunks: ["But the research", "tells a different story."],
-        zh: "但研究讲述的是另一个故事。",
-        listeningTrap: "But the 的 t 轻到几乎消失；tells a 连读成 /telz ə/。",
-        keyExpr: { phrase: "tell a different story", zh: "说明另一种情况" },
-      },
-      {
-        text: "Small habits, repeated consistently, shape far more of our lives than occasional bursts of effort.",
-        chunks: ["Small habits, repeated consistently,", "shape far more of our lives", "than occasional bursts of effort."],
-        zh: "持续重复的小习惯，对我们生活的影响远大于偶尔的努力爆发。",
-        listeningTrap: "far more of 连读；bursts of effort 中 of 弱读，effort 重音在第一音节。",
-        keyExpr: { phrase: "occasional bursts of effort", zh: "偶尔的努力爆发" },
-      },
-      {
-        text: "The trick is to make the first step almost too easy to skip.",
-        chunks: ["The trick is to make the first step", "almost too easy to skip."],
-        zh: "诀窍在于把第一步做得简单到几乎无法跳过。",
-        listeningTrap: "trick is to 连读成 /trɪk ɪz tə/；too easy 之间加一个轻微的 /w/ 过渡。",
-        keyExpr: { phrase: "too easy to skip", zh: "简单到难以跳过" },
-      },
-      {
-        text: "When a habit is tied to something you already do, it becomes part of the day.",
-        chunks: ["When a habit is tied to something", "you already do,", "it becomes part of the day."],
-        zh: "当一个习惯与你已经在做的事情绑在一起，它就会成为日常的一部分。",
-        listeningTrap: "tied to 读成 /taɪd tə/；becomes part of 的 ts 与 p 相接。",
-        keyExpr: { phrase: "be tied to something", zh: "与某事绑定" },
-      },
-      {
-        text: "Over time, those tiny choices can change how we work, learn and live.",
-        chunks: ["Over time,", "those tiny choices can change", "how we work, learn and live."],
-        zh: "随着时间推移，这些微小的选择能改变我们工作、学习和生活的方式。",
-        listeningTrap: "Over time 连读成 /ˈoʊvər taɪm/；choices can 的 s 与 k 相接。",
-        keyExpr: { phrase: "tiny choices", zh: "微小的选择" },
-      },
+      "I have a friend who's an artist and he's sometimes taken a view which I don't agree with very well.",
+      "He'll hold up a flower and say 'look how beautiful it is,' and I'll agree.",
+      "Then he says 'I as an artist can see how beautiful this is but you as a scientist take this all apart and it becomes a dull thing,' and I think that he's kind of nutty.",
+      "First of all, the beauty that he sees is available to other people and to me too, I believe.",
+      "Although I may not be quite as refined aesthetically as he is, I can appreciate the beauty of a flower.",
+      "At the same time, I see much more about the flower than he sees.",
+      "I could imagine the cells in there, the complicated actions inside, which also have a beauty.",
     ],
   },
-};
+  {
+    id: "curated-interview-michelle-obama-2016",
+    topic: "interview",
+    title: "When they go low, we go high",
+    speaker: "Michelle Obama",
+    year: 2016,
+    sourceLabel: "来源：DNC 2016 · Michelle Obama",
+    sourceUrl: "https://www.npr.org/2016/07/25/487409276/transcript-michelle-obamas-speech-at-the-democratic-national-convention",
+    sentences: [
+      "When they go low, we go high.",
+      "That is the story of this country.",
+      "That is the story of generations of people who felt the lash of bondage, the shame of servitude, the sting of segregation, but who kept on striving and hoping and doing what needed to be done so that today I wake up every morning in a house that was built by slaves.",
+      "And I watch my daughters, two beautiful, intelligent, black young women, playing with their dogs on the White House lawn.",
+      "And because of Hillary Clinton, my daughters and all our sons and daughters now take for granted that a woman can be president of the United States.",
+    ],
+  },
+  {
+    id: "curated-interview-elon-musk-2012",
+    topic: "interview",
+    title: "Reason from first principles",
+    speaker: "Elon Musk",
+    year: 2012,
+    sourceLabel: "来源：Foundation 20 · Elon Musk",
+    sourceUrl: "https://www.youtube.com/watch?v=JVH2nH5S6Vk",
+    sentences: [
+      "I think it's important to reason from first principles rather than by analogy.",
+      "The normal way we conduct our lives is we reason by analogy.",
+      "We are doing this because it's like something else that was done, or it is like what other people are doing.",
+      "With first principles you boil things down to the most fundamental truths you can imagine and then reason up from there.",
+      "That takes a lot more mental energy.",
+    ],
+  },
+  {
+    id: "curated-news-hurricane-frances",
+    topic: "news",
+    title: "Hurricane Frances reaches Florida",
+    year: 2004,
+    sourceLabel: "来源：Wikipedia Featured · Hurricane Frances · 2026-12-11",
+    sourceUrl: "https://en.wikipedia.org/wiki/Hurricane_Frances",
+    sentences: [
+      "Hurricane Frances was the second of four Atlantic hurricanes to affect the U.S. state of Florida during the 2004 season.",
+      "A deadly and destructive tropical cyclone, Frances also struck the Bahamas and other portions of the Southeastern United States.",
+      "A Cape Verde hurricane, it formed on August 25 from a tropical wave in the tropical Atlantic Ocean.",
+      "Within 18 hours of developing, the depression strengthened into Tropical Storm Frances, the sixth named storm of the season.",
+      "By late the next day, Frances attained hurricane status, and it strengthened further to a major hurricane by August 27.",
+      "On the following day, Frances became a Category 4 hurricane on the Saffir-Simpson scale, attaining maximum sustained winds of 145 mph (230 km/h).",
+      "At the time, the hurricane was passing about 135 mi (215 km) north of Saint Thomas, U.S. Virgin Islands.",
+    ],
+  },
+  {
+    id: "curated-news-map",
+    topic: "news",
+    title: "How maps shape the modern world",
+    sourceLabel: "来源：Wikipedia Featured · Map · 2026-12-06",
+    sourceUrl: "https://en.wikipedia.org/wiki/Map",
+    sentences: [
+      "A map is a representation or abstraction of geographic reality.",
+      "Maps are used for a wide range of purposes, including navigation, scientific research, governance, and warfare.",
+      "A common use is route planning, which enables users to find their way to their destination.",
+      "Specialized maps called charts are used for nautical navigation and aviation.",
+      "Scientists use maps to organize spatial data in fields such as geology, meteorology, seismology and demographics.",
+      "Governments use maps for administrative functions such as census, electoral districts, property taxation, dispatching police, and coordinating disaster relief.",
+      "Military and security organizations use maps for mission planning, surveillance, border management, logistics, and intelligence analysis.",
+    ],
+  },
+  {
+    id: "curated-news-fremantle-prison",
+    topic: "news",
+    title: "Fremantle Prison closes its gates",
+    year: 1991,
+    sourceLabel: "来源：Wikipedia Featured · Fremantle Prison · 2026-11-29",
+    sourceUrl: "https://en.wikipedia.org/wiki/Fremantle_Prison",
+    sentences: [
+      "Fremantle Prison, sometimes referred to as Fremantle Gaol or Fremantle Jail, is a former Australian prison and World Heritage Site in Fremantle, Western Australia.",
+      "The site includes the prison cellblocks, gatehouse, perimeter walls, cottages, and tunnels.",
+      "It was initially used to hold convicts transported from Britain, but was transferred to the colonial government in 1886 for use for locally sentenced prisoners.",
+      "Royal Commissions in 1898 and 1911 instigated some reform to the prison system, but significant changes did not begin until the 1960s.",
+      "The government department in charge of the prison underwent several reorganisations in the 1970s and 1980s, but the culture of Fremantle Prison was resistant to change.",
+      "Growing prisoner discontent culminated in a 1988 riot with guards taken hostage and a fire that caused $1.8 million worth of damage.",
+      "The prison closed in 1991, replaced by the new maximum-security Casuarina Prison.",
+    ],
+  },
+  {
+    id: "curated-science-photosynthesis",
+    topic: "science",
+    title: "How photosynthesis powers life",
+    sourceLabel: "来源：Wikipedia · Photosynthesis",
+    sourceUrl: "https://en.wikipedia.org/wiki/Photosynthesis",
+    sentences: [
+      "Photosynthesis is a system of biological processes by which photopigment-bearing autotrophic organisms, such as most plants, algae and cyanobacteria, convert light energy—typically from sunlight—into the chemical energy necessary to fuel their metabolism.",
+      "The term photosynthesis usually refers to oxygenic photosynthesis, a process that releases oxygen as a byproduct of water splitting.",
+      "Photosynthetic organisms store the converted chemical energy within the bonds of intracellular organic compounds, typically carbohydrates like sugars, starches, phytoglycogen and cellulose.",
+      "When needing to use this stored energy, an organism's cells then metabolize the organic compounds through cellular respiration.",
+      "Photosynthesis plays a critical role in producing and maintaining the oxygen content of the Earth's atmosphere, and it supplies most of the biological energy necessary for complex life on Earth.",
+      "Some organisms also perform anoxygenic photosynthesis, which does not produce oxygen.",
+    ],
+  },
+  {
+    id: "curated-science-black-hole",
+    topic: "science",
+    title: "What is a black hole?",
+    sourceLabel: "来源：Wikipedia · Black hole",
+    sourceUrl: "https://en.wikipedia.org/wiki/Black_hole",
+    sentences: [
+      "A black hole is an astronomical body so compact that its gravity prevents anything, including light, from escaping.",
+      "Albert Einstein's theory of general relativity, which describes gravitation as the curvature of spacetime, predicts that any sufficiently compact mass will form a black hole.",
+      "The boundary of no escape is called the event horizon.",
+      "In general relativity, crossing a black hole's event horizon traps an object inside but produces no locally detectable change.",
+      "General relativity also predicts that every black hole should have a central singularity, where the curvature of spacetime is infinite.",
+      "Objects whose gravitational fields are too strong for light to escape were first considered in the 18th century.",
+      "In 1916, the first solution of general relativity that would characterise a black hole was found.",
+    ],
+  },
+  {
+    id: "curated-science-jwst",
+    topic: "science",
+    title: "The James Webb Space Telescope",
+    sourceLabel: "来源：Wikipedia · James Webb Space Telescope",
+    sourceUrl: "https://en.wikipedia.org/wiki/James_Webb_Space_Telescope",
+    sentences: [
+      "The James Webb Space Telescope (JWST) is a space telescope designed to conduct infrared astronomy.",
+      "It is the largest telescope in space, and is equipped with high-resolution and high-sensitivity instruments, allowing it to view objects too old, distant, or faint for the Hubble Space Telescope.",
+      "This enables investigations across many fields of astronomy and cosmology, such as observation of the first stars and the formation of the first galaxies, and detailed atmospheric characterization of potentially habitable exoplanets.",
+      "Despite Webb's mirror diameter being 2.7 times larger than that of the Hubble Space Telescope, it produces images of comparable resolution because it observes in the infrared spectrum, which has longer wavelengths than the Hubble's visible spectrum.",
+      "The longer the wavelength the telescope is designed to observe, the larger the information-gathering surface required to achieve the desired resolution.",
+      "The Webb was launched on 25 December 2021 on an Ariane 5 rocket from Kourou, French Guiana.",
+      "In January 2022, it arrived at its destination, a solar orbit near the Sun–Earth L2 Lagrange point, about 1.5 million kilometers (930,000 mi) from Earth.",
+    ],
+  },
+];
+
+const SCIENCE_TOPICS = ["Photosynthesis", "Black hole", "James Webb Space Telescope", "CRISPR", "Vaccine", "Plate tectonics"];
+const DAY_MS = 86400000;
 
 const ABBREVIATIONS = /\b(?:Mr|Mrs|Ms|Dr|Prof|Sr|Jr|St|vs|etc|e\.g|i\.e|a\.m|p\.m|U\.S)\./gi;
 const ABBREVIATION_DOT = "\u0001";
@@ -338,13 +353,18 @@ export function wordDiff(expectedText, actualText) {
   };
 }
 
+function basicChunks(text) {
+  const parts = cleanText(text).match(/[^,;:—–]+[,;:—–]?/g)?.map((part) => part.trim()).filter(Boolean) || [];
+  return parts.length ? parts : [cleanText(text)];
+}
+
 function normalizeChunks(text, chunks) {
   const source = cleanText(text);
   const list = Array.isArray(chunks) ? chunks.map(cleanText).filter(Boolean) : [];
   const reconstructed = list.join(" ").replace(/\s+/g, " ").trim().toLowerCase();
   const normalizedText = source.toLowerCase();
   if (!list.length || (reconstructed !== normalizedText && !normalizedText.includes(reconstructed))) {
-    return [source];
+    return basicChunks(source);
   }
   return list;
 }
@@ -380,21 +400,37 @@ export function normalizeDictationArticle(payload, meta = {}) {
     topic,
     topicLabel: topicLabel(topic),
     difficulty,
-    source: meta.source || "gemini",
+    source: meta.sourceKind || payload.sourceKind || meta.source || "curated",
+    sourceKind: meta.sourceKind || payload.sourceKind || "curated",
+    sourceLabel: cleanText(meta.sourceLabel || payload.sourceLabel) || "来源：真实公开原文",
+    sourceUrl: String(meta.sourceUrl || payload.sourceUrl || "").trim(),
+    speaker: cleanText(meta.speaker || payload.speaker),
+    year: Number(meta.year || payload.year) || null,
     sentences,
   };
 }
 
-export function createOfflineArticle(topicId = "news", difficulty = "B2") {
+function curatedPool(topicId) {
   const topic = TOPIC_IDS.has(topicId) ? topicId : "news";
-  const source = OFFLINE_ARTICLES[topic];
+  return CURATED_LIBRARY.filter((entry) => entry.topic === topic);
+}
+
+export function createCuratedArticle(topicId = "news", difficulty = "B2", { excludeIds = [] } = {}) {
+  const topic = TOPIC_IDS.has(topicId) ? topicId : "news";
+  const pool = curatedPool(topic);
+  const fresh = pool.filter((entry) => !excludeIds.includes(entry.id));
+  const entry = (fresh.length ? fresh : pool)[0];
   return normalizeDictationArticle(
-    { title: source.title, sentences: source.sentences },
+    { title: entry.title, sentences: entry.sentences.map((text) => ({ text })) },
     {
-      id: `offline-${topic}-${difficulty}`,
+      id: entry.id,
       topic,
       difficulty,
-      source: "offline",
+      sourceKind: "curated",
+      sourceLabel: entry.sourceLabel,
+      sourceUrl: entry.sourceUrl,
+      speaker: entry.speaker,
+      year: entry.year,
     },
   );
 }
@@ -411,7 +447,9 @@ export function createCustomArticle(text, difficulty = "B2") {
       id: `custom-${hashText(sentences.join(" "))}`,
       topic: "news",
       difficulty,
-      source: "custom",
+      sourceKind: "custom",
+      sourceLabel: "来源：我的粘贴原文",
+      sourceUrl: "",
       title: "我的精听原文",
     },
   );
@@ -419,16 +457,142 @@ export function createCustomArticle(text, difficulty = "B2") {
   return article;
 }
 
-const DICTATION_SCHEMA = {
+function usableSentences(parts, limit = 7) {
+  const seen = new Set();
+  const output = [];
+  for (const raw of Array.isArray(parts) ? parts : [parts]) {
+    for (const piece of splitIntoSentences(stripHtml(raw))) {
+      const text = cleanText(piece).replace(/\s*\[…\]$/, "");
+      if (text.length < 18 || text.length > 300) continue;
+      const key = text.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      output.push(text);
+      if (output.length >= limit) return output;
+    }
+  }
+  return output;
+}
+
+function stripHtml(value) {
+  return String(value || "")
+    .replace(/<!--[\s\S]*?-->/g, " ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&amp;/g, "&")
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&quot;/g, '"')
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+async function fetchJson(url, { timeout = 12000 } = {}) {
+  const controller = new AbortController();
+  const timer = globalThis.setTimeout(() => controller.abort(), timeout);
+  try {
+    const response = await fetch(url, { signal: controller.signal, headers: { Accept: "application/json" } });
+    if (!response.ok) throw new Error(`公开 API 返回 ${response.status}`);
+    return await response.json();
+  } catch (error) {
+    if (error.name === "AbortError") throw new Error("公开 API 请求超时");
+    throw error;
+  } finally {
+    globalThis.clearTimeout(timer);
+  }
+}
+
+function wikiDate(date) {
+  return `${date.getUTCFullYear()}/${String(date.getUTCMonth() + 1).padStart(2, "0")}/${String(date.getUTCDate()).padStart(2, "0")}`;
+}
+
+export async function fetchWikipediaNewsArticle({ rotation = 0, excludeIds = [], difficulty = "B2" } = {}) {
+  let lastError = null;
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const offset = (rotation + attempt * 6) % 30;
+    const date = new Date(Date.now() - offset * DAY_MS);
+    const dateKey = date.toISOString().slice(0, 10);
+    try {
+      const payload = await fetchJson(`https://en.wikipedia.org/api/rest_v1/feed/featured/${wikiDate(date)}`, { timeout: 8000 });
+      const featured = payload?.tfa || {};
+      const title = cleanText(featured.titles?.normalized || featured.title || "Wikipedia Featured Article");
+      const id = `wiki-${dateKey}-${hashText(title)}`;
+      if (excludeIds.includes(id)) continue;
+      let texts = usableSentences(featured.extract || "");
+      let usedNews = false;
+      if (texts.length < 5) {
+        const news = (payload?.news || []).map((item) => item.story || "");
+        texts = usableSentences([featured.extract || "", ...news]);
+        usedNews = texts.length > usableSentences(featured.extract || "").length;
+      }
+      if (texts.length < 5) continue;
+      const label = `来源：Wikipedia ${usedNews ? "Featured + In the News" : "Featured"} · ${title} · ${dateKey}`;
+      const sourceUrl = featured.content_urls?.desktop?.page || featured.content_urls?.mobile?.page || `https://en.wikipedia.org/wiki/${encodeURIComponent(title.replace(/\s+/g, "_"))}`;
+      return normalizeDictationArticle(
+        { title, sentences: texts.map((text) => ({ text })) },
+        { id, topic: "news", difficulty, sourceKind: "wikipedia", sourceLabel: label, sourceUrl },
+      );
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  throw lastError || new Error("Wikipedia Featured 暂无可用文章");
+}
+
+export async function fetchSpaceflightScienceArticle({ rotation = 0, excludeIds = [], difficulty = "B2" } = {}) {
+  let lastError = null;
+  try {
+    const payload = await fetchJson("https://api.spaceflightnewsapi.net/v4/articles/?limit=20", { timeout: 12000 });
+    const results = Array.isArray(payload?.results) ? payload.results.filter((item) => item?.summary && item?.title) : [];
+    for (let attempt = 0; attempt < results.length; attempt += 1) {
+      const item = results[(rotation + attempt) % results.length];
+      const id = `spaceflight-${item.id}`;
+      if (excludeIds.includes(id)) continue;
+      let texts = usableSentences(item.summary || "");
+      let usedWiki = "";
+      if (texts.length < 5) {
+        const topic = SCIENCE_TOPICS[rotation % SCIENCE_TOPICS.length];
+        try {
+          const summary = await fetchJson(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(topic)}`, { timeout: 8000 });
+          const combined = usableSentences([item.summary || "", summary.extract || ""]);
+          if (combined.length > texts.length) {
+            texts = combined;
+            usedWiki = topic;
+          }
+        } catch {
+          // A short Spaceflight summary stays usable if Wikipedia is unavailable.
+        }
+      }
+      if (texts.length < 5) continue;
+      const date = cleanText(String(item.published_at || "").slice(0, 10));
+      const label = `来源：Spaceflight News · ${cleanText(item.news_site || "NASA")}${date ? ` · ${date}` : ""}${usedWiki ? ` + Wikipedia · ${usedWiki}` : ""}`;
+      return normalizeDictationArticle(
+        { title: item.title, sentences: texts.map((text) => ({ text })) },
+        { id, topic: "science", difficulty, sourceKind: "spaceflight", sourceLabel: label, sourceUrl: item.url || "" },
+      );
+    }
+    throw new Error("Spaceflight News 暂无可用长摘要");
+  } catch (error) {
+    lastError = error;
+    throw lastError;
+  }
+}
+
+export function textsPreserved(before, after) {
+  const beforeTexts = (Array.isArray(before) ? before : []).map((sentence) => sentence.text);
+  const afterTexts = (Array.isArray(after) ? after : []).map((sentence) => sentence.text);
+  return beforeTexts.length === afterTexts.length && beforeTexts.every((text, index) => text === afterTexts[index]);
+}
+
+const ANNOTATION_SCHEMA = {
   type: "OBJECT",
   properties: {
-    title: { type: "STRING" },
     sentences: {
       type: "ARRAY",
       items: {
         type: "OBJECT",
         properties: {
-          text: { type: "STRING" },
           chunks: { type: "ARRAY", items: { type: "STRING" } },
           zh: { type: "STRING" },
           listeningTrap: { type: "STRING" },
@@ -438,29 +602,18 @@ const DICTATION_SCHEMA = {
             required: ["phrase", "zh"],
           },
         },
-        required: ["text", "chunks", "zh", "listeningTrap", "keyExpr"],
+        required: ["chunks", "zh", "listeningTrap", "keyExpr"],
       },
     },
   },
-  required: ["title", "sentences"],
+  required: ["sentences"],
 };
 
-function buildGenerationPrompt(topicId, difficulty) {
-  const topic = DICTATION_TOPICS.find((item) => item.id === topicId) || DICTATION_TOPICS[0];
-  return `You are an English dictation editor for a Chinese learner at CEFR ${difficulty}.
-Write one coherent, factual, natural English passage for the topic "${topic.label}" (${topic.id}).
-Requirements:
-- Exactly 6 or 7 sentences, roughly 90-150 words total, about 1-2 minutes when read aloud.
-- This is a dictation passage: every sentence must be worth hearing twice and contain natural connected speech.
-- Each sentence needs: text (the exact sentence), chunks (natural thought groups that concatenate back to the text), zh (a faithful Simplified Chinese translation), listeningTrap (one short Simplified Chinese note naming a real liaison, weak form, elision or dropped sound), keyExpr (one useful modern expression from the sentence plus its Chinese meaning).
-- Do not use markdown, labels, or extra commentary. Return only the JSON shape requested by the schema.`;
-}
-
 function buildAnnotationPrompt(sentences, difficulty) {
-  return `You are an English dictation editor preparing a custom passage for a Chinese learner at CEFR ${difficulty}.
-Annotate each sentence below without changing its text, order or punctuation.
-For every sentence provide chunks (natural thought groups), zh (faithful Simplified Chinese translation), listeningTrap (one short Simplified Chinese note about a real liaison, weak form, elision or dropped sound), and keyExpr (one useful modern expression and its Chinese meaning).
-Return only JSON. Sentences:
+  return `You are annotating an English dictation passage for a Chinese learner at CEFR ${difficulty}.
+The following sentences are REAL source quotations. You MUST preserve every sentence exactly, word for word, including punctuation and capitalisation. Never rewrite, shorten, correct or modernise the text. Return exactly one annotation object per sentence, in the same order.
+For each sentence provide: chunks (natural thought groups that concatenate back to that exact sentence), zh (a faithful Simplified Chinese translation), listeningTrap (one short Simplified Chinese note about a real liaison, weak form, elision or dropped sound), and keyExpr (one useful modern expression from the sentence plus its Chinese meaning).
+Return only JSON under the requested schema. Sentences:
 ${JSON.stringify(sentences)}`;
 }
 
@@ -474,7 +627,7 @@ async function requestGeminiJson({ apiKey, prompt, schema, timeout = 45000 }) {
       body: JSON.stringify({
         contents: [{ role: "user", parts: [{ text: prompt }] }],
         generationConfig: {
-          temperature: 0.65,
+          temperature: 0.2,
           responseMimeType: "application/json",
           responseSchema: schema,
         },
@@ -484,66 +637,268 @@ async function requestGeminiJson({ apiKey, prompt, schema, timeout = 45000 }) {
     if (!response.ok) {
       if (response.status === 401 || response.status === 403) throw new Error("Gemini Key 无效或没有生成权限。");
       if (response.status === 429) throw new Error("Gemini 请求过于频繁或额度不足。");
-      throw new Error(`Gemini 精听选材暂时不可用（${response.status}）。`);
+      throw new Error(`Gemini 标注服务暂时不可用（${response.status}）。`);
     }
     const payload = await response.json();
     const text = payload?.candidates?.[0]?.content?.parts?.map((part) => part.text || "").join("") || "";
-    if (!text.trim()) throw new Error("Gemini 没有返回精听内容。");
+    if (!text.trim()) throw new Error("Gemini 没有返回标注内容。");
     return JSON.parse(text);
   } catch (error) {
-    if (error.name === "AbortError") throw new Error("Gemini 精听选材超时。");
+    if (error.name === "AbortError") throw new Error("Gemini 标注请求超时。");
     throw error;
   } finally {
     globalThis.clearTimeout(timer);
   }
 }
 
-export async function generateDictationArticle({ apiKey, topic = "news", difficulty = "B2" } = {}) {
+export async function annotateRealArticle(article, { apiKey, difficulty = article?.difficulty || "B2" } = {}) {
   const key = String(apiKey || "").trim();
-  if (!key) return { article: createOfflineArticle(topic, difficulty), notice: "未配置 Gemini Key，已使用离线精选短文。" };
-  try {
-    const payload = await requestGeminiJson({
-      apiKey: key,
-      prompt: buildGenerationPrompt(topic, difficulty),
-      schema: DICTATION_SCHEMA,
-    });
-    const article = normalizeDictationArticle(payload, {
-      topic,
-      difficulty,
-      source: "gemini",
-    });
-    if (!article) throw new Error("Gemini 返回的精听内容不完整。");
-    return { article, notice: "" };
-  } catch (error) {
-    return {
-      article: createOfflineArticle(topic, difficulty),
-      notice: `${error.message || "精听选材失败"} 已切换到离线精选短文。`,
-    };
-  }
-}
-
-export async function enrichCustomArticle(article, { apiKey, difficulty = "B2" } = {}) {
-  const key = String(apiKey || "").trim();
-  if (!key || !article?.sentences?.length) return { article, notice: key ? "" : "未配置 Gemini Key，先按原文盲听听写。" };
+  if (!key || !article?.sentences?.length) return { article, notice: "" };
   try {
     const payload = await requestGeminiJson({
       apiKey: key,
       prompt: buildAnnotationPrompt(article.sentences.map((sentence) => sentence.text), difficulty),
-      schema: DICTATION_SCHEMA,
+      schema: ANNOTATION_SCHEMA,
       timeout: 50000,
     });
     const annotated = Array.isArray(payload?.sentences) ? payload.sentences : [];
+    if (!annotated.length) return { article, notice: "Gemini 没有返回标注，已保留真实原句与基础分句。" };
     const sentences = article.sentences.map((sentence, index) => {
       const item = annotated[index];
-      const normalized = normalizeDictationSentence({ ...item, text: sentence.text });
-      return normalized || sentence;
+      return normalizeDictationSentence({ ...(item || {}), text: sentence.text }) || sentence;
     });
-    return {
-      article: { ...article, sentences },
-      notice: annotated.length ? "" : "Gemini 没有返回完整注解，已保留原文。",
-    };
+    const next = { ...article, sentences };
+    if (!textsPreserved(article.sentences, next.sentences)) {
+      return { article, notice: "标注结果改动了原句，已自动丢弃并保留真实原文。" };
+    }
+    return { article: next, notice: annotated.length < article.sentences.length ? "部分句子未返回标注，已保留基础分句。" : "" };
   } catch (error) {
-    return { article, notice: `${error.message || "自动补全失败"} 已保留原文，可继续盲听。` };
+    return { article, notice: `${error.message || "教学标注失败"} 已保留真实原句与基础分句。` };
+  }
+}
+
+export async function enrichCustomArticle(article, { apiKey, difficulty = "B2" } = {}) {
+  if (!apiKey) return { article, notice: "未配置 Gemini Key，先按原文盲听听写，翻译与陷阱留白。" };
+  return annotateRealArticle(article, { apiKey, difficulty });
+}
+
+export async function loadRealArticle({ apiKey = "", topic = "news", difficulty = "B2", rotation = 0, excludeIds = [] } = {}) {
+  let article = null;
+  let notice = "";
+  if (topic === "news") {
+    try {
+      article = await fetchWikipediaNewsArticle({ rotation, excludeIds, difficulty });
+    } catch {
+      article = createCuratedArticle("news", difficulty, { excludeIds });
+      notice = "Wikipedia 实时抓取暂不可用，已切换到精选真实新闻原文。";
+    }
+  } else if (topic === "science") {
+    try {
+      article = await fetchSpaceflightScienceArticle({ rotation, excludeIds, difficulty });
+    } catch {
+      article = createCuratedArticle("science", difficulty, { excludeIds });
+      notice = "Spaceflight News 实时抓取暂不可用，已切换到精选真实科普原文。";
+    }
+  } else {
+    article = createCuratedArticle(topic, difficulty, { excludeIds });
+  }
+  if (!article) {
+    article = createCuratedArticle(topic, difficulty, { excludeIds });
+    notice = notice || "已切换到精选真实原文。";
+  }
+  const key = String(apiKey || "").trim();
+  if (key) {
+    const annotated = await annotateRealArticle(article, { apiKey: key, difficulty });
+    article = annotated.article;
+    if (annotated.notice) notice = [notice, annotated.notice].filter(Boolean).join(" ");
+  } else if (!notice) {
+    notice = "未配置 Gemini Key：真实原文可盲听，意群为基础切分，翻译与陷阱留白。";
+  }
+  return { article, notice };
+}
+
+const SCORE_DIMENSION_KEYS = ["accent", "fluency", "intonation", "accuracy"];
+export const SCORE_DIMENSION_LABELS = {
+  accent: "口音与发音清晰度",
+  fluency: "流利度与语速",
+  intonation: "语调与连读弱读",
+  accuracy: "准确度与完整度",
+};
+
+const SCORE_SCHEMA = {
+  type: "OBJECT",
+  properties: {
+    overall: { type: "INTEGER" },
+    grade: { type: "STRING" },
+    summary: { type: "STRING" },
+    dimensions: {
+      type: "OBJECT",
+      properties: {
+        accent: { type: "OBJECT", properties: { score: { type: "INTEGER" }, comment: { type: "STRING" } }, required: ["score", "comment"] },
+        fluency: { type: "OBJECT", properties: { score: { type: "INTEGER" }, comment: { type: "STRING" } }, required: ["score", "comment"] },
+        intonation: { type: "OBJECT", properties: { score: { type: "INTEGER" }, comment: { type: "STRING" } }, required: ["score", "comment"] },
+        accuracy: { type: "OBJECT", properties: { score: { type: "INTEGER" }, comment: { type: "STRING" } }, required: ["score", "comment"] },
+      },
+      required: ["accent", "fluency", "intonation", "accuracy"],
+    },
+    wordTips: {
+      type: "ARRAY",
+      items: {
+        type: "OBJECT",
+        properties: { word: { type: "STRING" }, issue: { type: "STRING" }, fix: { type: "STRING" } },
+        required: ["word", "issue", "fix"],
+      },
+    },
+    highlight: { type: "STRING" },
+    nextGoal: { type: "STRING" },
+  },
+  required: ["overall", "grade", "summary", "dimensions", "wordTips", "highlight", "nextGoal"],
+};
+
+export function cleanAudioMimeType(mimeType) {
+  const base = String(mimeType || "").split(";")[0].trim().toLowerCase();
+  if (["audio/webm", "audio/mp4", "audio/mpeg", "audio/ogg", "audio/wav", "audio/x-wav"].includes(base)) return base;
+  return "audio/webm";
+}
+
+export async function blobToBase64(blob) {
+  if (!blob) return "";
+  if (typeof FileReader !== "undefined") {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const result = String(reader.result || "");
+        resolve(result.includes(",") ? result.split(",").pop() : result);
+      };
+      reader.onerror = () => reject(new Error("无法读取录音数据"));
+      reader.readAsDataURL(blob);
+    });
+  }
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  let binary = "";
+  const chunkSize = 0x8000;
+  for (let index = 0; index < bytes.length; index += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(index, index + chunkSize));
+  }
+  return globalThis.btoa(binary);
+}
+
+function clampScore(value) {
+  return Math.max(0, Math.min(100, Math.round(Number(value) || 0)));
+}
+
+function gradeFor(score) {
+  if (score >= 92) return "A";
+  if (score >= 86) return "A-";
+  if (score >= 80) return "B+";
+  if (score >= 74) return "B";
+  if (score >= 68) return "B-";
+  if (score >= 60) return "C+";
+  if (score >= 50) return "C";
+  return "D";
+}
+
+export function normalizeShadowingScore(payload) {
+  const dimensions = {};
+  for (const key of SCORE_DIMENSION_KEYS) {
+    const entry = payload?.dimensions?.[key] || {};
+    dimensions[key] = {
+      score: clampScore(entry.score),
+      comment: cleanText(entry.comment),
+    };
+  }
+  const dimensionAverage = Math.round(SCORE_DIMENSION_KEYS.reduce((sum, key) => sum + dimensions[key].score, 0) / SCORE_DIMENSION_KEYS.length);
+  const overall = payload?.overall === undefined || payload?.overall === null ? dimensionAverage : clampScore(payload.overall);
+  const wordTips = (Array.isArray(payload?.wordTips) ? payload.wordTips : [])
+    .filter((tip) => tip && typeof tip === "object")
+    .slice(0, 3)
+    .map((tip) => ({ word: cleanText(tip.word), issue: cleanText(tip.issue), fix: cleanText(tip.fix) }))
+    .filter((tip) => tip.word);
+  return {
+    overall,
+    grade: cleanText(payload?.grade).slice(0, 4) || gradeFor(overall),
+    summary: cleanText(payload?.summary) || "这次跟读已经留下一条可比较的轨迹。",
+    dimensions,
+    wordTips,
+    highlight: cleanText(payload?.highlight) || "你完整地跟下了这一段。",
+    nextGoal: cleanText(payload?.nextGoal) || "下一遍先放慢半拍，把每个意群的首词咬清楚。",
+  };
+}
+
+export function scoreDelta(current, previous) {
+  const currentValue = Math.round(Number(current) || 0);
+  if (previous === null || previous === undefined || Number.isNaN(Number(previous))) {
+    return { delta: 0, direction: "same", label: "首次评分" };
+  }
+  const delta = currentValue - Math.round(Number(previous) || 0);
+  return {
+    delta,
+    direction: delta > 0 ? "up" : delta < 0 ? "down" : "same",
+    label: delta > 0 ? `+${delta} 分 ↑` : delta < 0 ? `${delta} 分 ↓` : "持平",
+  };
+}
+
+export async function scoreShadowingRecording({ apiKey, audioBlob, mimeType, article, recordingDuration = 0, referenceDuration = 0 } = {}) {
+  const key = String(apiKey || "").trim();
+  if (!key) return { ok: false, error: "请先在设置中填入 Gemini Key，再使用 AI 口音打分。" };
+  if (!audioBlob) return { ok: false, error: "还没有可评分的录音。" };
+  const cleanMime = cleanAudioMimeType(mimeType);
+  let audioBase64 = "";
+  try {
+    audioBase64 = await blobToBase64(audioBlob);
+  } catch {
+    return { ok: false, error: "无法读取这段录音，请重新录一遍。" };
+  }
+  if (!audioBase64) return { ok: false, error: "这段录音是空的，请重新录一遍。" };
+  const originalText = (article?.sentences || []).map((sentence) => sentence.text).join(" ");
+  const prompt = `You are an English pronunciation and shadowing coach. Listen to the learner's recording and score how well they shadowed this exact passage.
+
+ORIGINAL PASSAGE (do not correct or rewrite it):
+"""${originalText}"""
+
+Learner recording duration: ${Number(recordingDuration || 0).toFixed(1)} seconds.
+Reference recording duration: ${Number(referenceDuration || 0).toFixed(1)} seconds.
+
+Score the learner on four dimensions, each 0-100: accent (pronunciation clarity and individual sounds), fluency (pace, pauses and connected speech), intonation (stress, rhythm, linking and weak forms), accuracy (how completely and correctly they reproduced the original words).
+Also give an overall score 0-100, a letter grade, a one-sentence Chinese summary, 2-3 concrete word tips (word, issue, fix), one Chinese highlight sentence, and one concrete next goal for the next take. Be specific, honest and encouraging. Return only the JSON shape requested by the schema.`;
+  const controller = new AbortController();
+  const timer = globalThis.setTimeout(() => controller.abort(), 90000);
+  try {
+    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${DICTATION_MODEL}:generateContent?key=${encodeURIComponent(key)}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        contents: [{
+          role: "user",
+          parts: [
+            { inlineData: { mimeType: cleanMime, data: audioBase64 } },
+            { text: prompt },
+          ],
+        }],
+        generationConfig: {
+          temperature: 0.2,
+          responseMimeType: "application/json",
+          responseSchema: SCORE_SCHEMA,
+        },
+      }),
+      signal: controller.signal,
+    });
+    if (!response.ok) {
+      if (response.status === 401 || response.status === 403) return { ok: false, error: "Gemini Key 无效或没有评分权限。" };
+      if (response.status === 429) return { ok: false, error: "AI 口音评分请求过于频繁或额度不足，请稍后再试。" };
+      return { ok: false, error: `AI 口音评分暂时不可用（${response.status}）。` };
+    }
+    const payload = await response.json();
+    const text = payload?.candidates?.[0]?.content?.parts?.map((part) => part.text || "").join("") || "";
+    if (!text.trim()) return { ok: false, error: "AI 没有返回评分内容，请再试一次。" };
+    return { ok: true, score: normalizeShadowingScore(JSON.parse(text)), mimeType: cleanMime };
+  } catch (error) {
+    return {
+      ok: false,
+      error: error.name === "AbortError" ? "AI 口音评分超时，请稍后再试。" : "AI 口音评分失败，请检查网络后重试。",
+    };
+  } finally {
+    globalThis.clearTimeout(timer);
   }
 }
 

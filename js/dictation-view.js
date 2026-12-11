@@ -7,8 +7,11 @@ import {
   DICTATION_TOPICS,
   dictationFavoriteCard,
   enrichCustomArticle,
-  generateDictationArticle,
+  loadRealArticle,
   progressCount,
+  SCORE_DIMENSION_LABELS,
+  scoreDelta,
+  scoreShadowingRecording,
   TEN_ARTICLE_GOAL,
   tokenizeWords,
   topicLabel,
@@ -292,6 +295,8 @@ export function createDictationView({ mount, showToast = () => {} } = {}) {
     mask: false,
     customOpen: false,
     customText: "",
+    loadTurn: 0,
+    seenIds: new Set(),
     loading: false,
     notice: "",
     progress: getDictationProgress(),
@@ -303,6 +308,10 @@ export function createDictationView({ mount, showToast = () => {} } = {}) {
     focusInput: false,
     recordingActive: false,
     recording: null,
+    scoring: false,
+    score: null,
+    scoreError: "",
+    lastScoreByArticle: {},
     recorder: null,
     recordStream: null,
     recordChunks: [],
@@ -332,9 +341,19 @@ export function createDictationView({ mount, showToast = () => {} } = {}) {
 
   function sourceLabel() {
     if (!state.article) return "";
-    if (state.article.source === "gemini") return "Gemini 生成";
-    if (state.article.source === "custom") return "我的原文";
-    return "离线精选";
+    if (state.article.sourceKind === "wikipedia") return "实时 Wikipedia";
+    if (state.article.sourceKind === "spaceflight") return "实时 Spaceflight News";
+    if (state.article.sourceKind === "custom") return "我的原文";
+    return "精选真实原文";
+  }
+
+  function sourceLineMarkup() {
+    const label = state.article?.sourceLabel || "来源：真实公开原文";
+    const url = String(state.article?.sourceUrl || "");
+    if (/^https?:\/\//i.test(url)) {
+      return `<a class="dictation-source-link" href="${escapeHTML(url)}" target="_blank" rel="noopener noreferrer">${escapeHTML(label)}</a>`;
+    }
+    return `<span class="dictation-source-link">${escapeHTML(label)}</span>`;
   }
 
   function rateButtons() {
@@ -388,17 +407,17 @@ export function createDictationView({ mount, showToast = () => {} } = {}) {
       <section class="dictation-picker">
         <div class="dictation-picker-heading">
           <div><h2>今天精听哪一篇？</h2><p>先盲听，再逐句听写，最后对着意群跟读。</p></div>
-          <span class="dictation-source-badge">${hasKey ? "Gemini 在线生成" : "离线精选可用"}</span>
+          <span class="dictation-source-badge">真实出处 · 免 Key 拉取</span>
         </div>
         <p class="dictation-label">题材</p>
         <div class="dictation-topic-grid">${topics}</div>
         <p class="dictation-label">难度</p>
         <div class="segmented-control dictation-difficulty">${difficulties}</div>
         <div class="dictation-picker-actions">
-          <button class="primary-button dictation-start" type="button" data-action="start-article" ${state.loading ? "disabled" : ""}>${state.loading ? "正在准备这篇精听…" : "生成这篇精听"}</button>
+          <button class="primary-button dictation-start" type="button" data-action="start-article" ${state.loading ? "disabled" : ""}>${state.loading ? "正在拉取真实原文…" : "开始真实原文精听"}</button>
           <button class="secondary-button" type="button" data-action="toggle-custom" aria-expanded="${state.customOpen}">${icon("link")}粘贴自己的原文</button>
         </div>
-        <p class="field-note">${hasKey ? "会用 gemini-3.5-flash-lite 生成 6-7 句规范短文。" : "未配置 Gemini Key 也能完整练习；配置后可生成新篇并自动补全意群与翻译。"}</p>
+        <p class="field-note">新闻与科普优先实时拉取 Wikipedia / Spaceflight News 公开 API；TED 与访谈来自精选真实现场原文。${hasKey ? "Gemini 只补意群、翻译与连读陷阱，绝不改写原句。" : "未配置 Gemini Key 也能练；翻译与陷阱会留白。"}</p>
         ${state.notice ? `<p class="dictation-notice" role="status">${escapeHTML(state.notice)}</p>` : ""}
         ${state.customOpen ? `
           <div class="dictation-custom">
@@ -426,9 +445,12 @@ export function createDictationView({ mount, showToast = () => {} } = {}) {
     const minutes = Math.max(1, Math.round(article.sentences.reduce((sum, sentence) => sum + estimateDuration(sentence.text), 0) / 60));
     return `
       <header class="dictation-article-head">
-        <button class="dictation-back" type="button" data-action="back-to-picker">${icon("back")}换一篇</button>
+        <div class="dictation-head-actions">
+          <button class="dictation-back" type="button" data-action="change-article" ${state.loading ? "disabled" : ""}>${icon("refresh")}${state.loading ? "正在换…" : "换一篇"}</button>
+          <button class="dictation-head-link" type="button" data-action="back-to-picker">选材</button>
+        </div>
         <div>
-          <span class="dictation-source-badge">${sourceLabel()}</span>
+          <div class="dictation-source-row"><span class="dictation-source-badge">${sourceLabel()}</span>${sourceLineMarkup()}</div>
           <h2>${escapeHTML(article.title)}</h2>
           <p>${escapeHTML(article.topicLabel || topicLabel(article.topic))} · ${escapeHTML(article.difficulty)} · ${article.sentences.length} 句 · 约 ${minutes} 分钟</p>
         </div>
@@ -558,6 +580,88 @@ export function createDictationView({ mount, showToast = () => {} } = {}) {
     return state.article.sentences.reduce((sum, sentence) => sum + audio.durationFor(sentence.text, 1), 0);
   }
 
+
+  function scoreMarkup() {
+    if (state.scoring) {
+      return `<div class="dictation-score-loading" role="status">${icon("volume")}AI 正在细听你的发音与节奏…</div>`;
+    }
+    if (state.scoreError) {
+      return `<p class="dictation-score-error" role="status">${escapeHTML(state.scoreError)}</p>`;
+    }
+    const score = state.score;
+    if (!score) return "";
+    const delta = score.delta || { direction: "same", label: "首次评分" };
+    const dimensions = Object.keys(SCORE_DIMENSION_LABELS).map((key) => {
+      const item = score.dimensions?.[key] || { score: 0, comment: "" };
+      const value = Math.max(0, Math.min(100, Math.round(item.score || 0)));
+      return `
+        <div class="dictation-dimension">
+          <div class="dictation-dimension-head"><span>${SCORE_DIMENSION_LABELS[key]}</span><strong>${value}</strong></div>
+          <div class="dictation-score-bar"><span style="width: ${value}%"></span></div>
+          <p>${escapeHTML(item.comment || "下一遍继续留意这里的节奏。")}</p>
+        </div>`;
+    }).join("");
+    const tips = (score.wordTips || []).length
+      ? `<div class="dictation-wordtips"><h4>逐词诊断</h4>${score.wordTips.map((tip) => `
+          <div class="dictation-wordtip"><strong>${escapeHTML(tip.word)}</strong><p>${escapeHTML(tip.issue)}</p><small>${escapeHTML(tip.fix)}</small></div>
+        `).join("")}</div>`
+      : "";
+    return `
+      <section class="dictation-score-card" aria-label="AI 口音评分类">
+        <div class="dictation-score-top">
+          <div class="dictation-score-overall"><strong>${score.overall}</strong><span>综合得分</span></div>
+          <span class="dictation-grade">${escapeHTML(score.grade)}</span>
+          <span class="dictation-delta ${delta.direction}">${escapeHTML(delta.label)}</span>
+        </div>
+        <p class="dictation-score-summary">${escapeHTML(score.summary)}</p>
+        <div class="dictation-dimensions">${dimensions}</div>
+        ${tips}
+        <div class="dictation-score-notes">
+          <p><span>亮点</span>${escapeHTML(score.highlight)}</p>
+          <p><span>下次目标</span>${escapeHTML(score.nextGoal)}</p>
+        </div>
+      </section>`;
+  }
+
+  async function scoreRecording() {
+    if (!state.recording?.blob) {
+      showToast("先录一段跟读，再让 AI 细听。");
+      return;
+    }
+    if (state.scoring) return;
+    if (!getApiKey()) {
+      state.score = null;
+      state.scoreError = "未配置 Gemini Key，暂时无法使用 AI 口音打分；你仍可一键对比原声。";
+      render();
+      return;
+    }
+    const articleId = state.article?.id || "article";
+    const previous = state.lastScoreByArticle[articleId];
+    state.scoring = true;
+    state.scoreError = "";
+    state.score = null;
+    render();
+    const result = await scoreShadowingRecording({
+      apiKey: getApiKey(),
+      audioBlob: state.recording.blob,
+      mimeType: state.recording.mimeType,
+      article: state.article,
+      recordingDuration: state.recording.duration,
+      referenceDuration: originalDurationSeconds(),
+    });
+    state.scoring = false;
+    if (!result.ok) {
+      state.scoreError = result.error || "AI 口音评分失败，请稍后再试。";
+      render();
+      showToast(state.scoreError, 6000);
+      return;
+    }
+    const delta = scoreDelta(result.score.overall, previous);
+    state.lastScoreByArticle[articleId] = result.score.overall;
+    state.score = { ...result.score, previousOverall: previous ?? null, delta };
+    render();
+  }
+
   function recordingMarkup() {
     if (!state.recording) return "";
     const original = originalDurationSeconds();
@@ -572,8 +676,10 @@ export function createDictationView({ mount, showToast = () => {} } = {}) {
         <audio id="dictation-recording-audio" controls preload="metadata" src="${escapeHTML(state.recording.url)}"></audio>
         <div class="dictation-compare-row">
           <button class="dictation-tool" type="button" data-action="compare-recording">${icon("volume")}一键对比：原声 → 我的录音</button>
+          <button class="dictation-score-button" type="button" data-action="score-recording" ${state.scoring ? "disabled" : ""}>${state.scoring ? "AI 正在细听你的发音与节奏…" : "✨ AI 口音打分"}</button>
           <p><strong>录音 ${state.recording.duration.toFixed(1)}s</strong> · 原声约 ${original.toFixed(1)}s · ${comparison}</p>
         </div>
+        ${scoreMarkup()}
       </div>`;
   }
 
@@ -589,7 +695,7 @@ export function createDictationView({ mount, showToast = () => {} } = {}) {
         <p class="dictation-footnote">${state.mask ? "实词已遮罩。点击任意句子可短暂查看 2.6 秒。" : "点击句子或播放键，按原速跟读。打开遮罩后只留首字母与虚词。"}</p>
         <div class="dictation-shadow-list">${state.article.sentences.map(shadowSentenceMarkup).join("")}</div>
         <div class="dictation-record-card">
-          <div><h3>录下你的版本</h3><p>不用评分。听自己的节奏，再和原声比一比。</p></div>
+          <div><h3>录下你的版本</h3><p>录完可一键对比原声，或让 AI 从口音、流利度与语调打分。</p></div>
           <button class="secondary-button ${state.recordingActive ? "recording" : ""}" type="button" data-action="toggle-record">${state.recordingActive ? icon("stop") : icon("mic")}${state.recordingActive ? "停止录音" : "开始录音"}</button>
           ${state.recordingActive ? `<p class="dictation-record-timer" id="dictation-record-time">录音中 · 0.0s</p>` : ""}
           ${recordingMarkup()}
@@ -631,23 +737,62 @@ export function createDictationView({ mount, showToast = () => {} } = {}) {
     state.completed = (state.progress.completed || []).some((entry) => entry.id === article.id);
     state.sentenceAccuracies = {};
     state.focusInput = false;
+    state.scoring = false;
+    state.score = null;
+    state.scoreError = "";
     render();
   }
 
-  async function startArticle() {
+  function practiceExcludeIds(extra = []) {
+    return [...new Set([
+      ...(state.progress.completed || []).map((entry) => entry.id),
+      ...state.seenIds,
+      ...extra,
+    ])].filter(Boolean);
+  }
+
+  async function loadArticle({ topic, difficulty, excludeCurrent = false } = {}) {
     if (state.loading) return;
     state.loading = true;
     state.notice = "";
-    state.customOpen = false;
+    if (!state.article) state.customOpen = false;
     render();
-    const { article, notice } = await generateDictationArticle({
-      apiKey: getApiKey(),
-      topic: state.selection.topic,
-      difficulty: state.selection.difficulty,
-    });
+    const excludeIds = practiceExcludeIds(excludeCurrent && state.article ? [state.article.id] : []);
+    let result;
+    try {
+      result = await loadRealArticle({
+        apiKey: getApiKey(),
+        topic: topic || state.selection.topic,
+        difficulty: difficulty || state.selection.difficulty,
+        rotation: state.loadTurn,
+        excludeIds,
+      });
+    } catch {
+      state.loading = false;
+      showToast("真实原文加载失败，请稍后再试。", 6000);
+      render();
+      return;
+    }
+    const { article, notice } = result;
+    state.loadTurn += 1;
     state.loading = false;
-    resetArticle(article, notice);
+    if (!article) {
+      showToast("暂时没有拉到可用原文，请稍后再试。", 6000);
+      render();
+      return;
+    }
+    state.seenIds.add(article.id);
+    resetArticle(article, notice || "");
     if (notice) showToast(notice, 6000);
+  }
+
+  async function startArticle() {
+    await loadArticle({ topic: state.selection.topic, difficulty: state.selection.difficulty });
+  }
+
+  async function changeArticle() {
+    if (!state.article) return;
+    await loadArticle({ topic: state.article.topic, difficulty: state.article.difficulty, excludeCurrent: true });
   }
 
   async function submitCustom() {
@@ -868,6 +1013,9 @@ export function createDictationView({ mount, showToast = () => {} } = {}) {
       state.recordStartedAt = Date.now();
       if (state.recording?.url) URL.revokeObjectURL(state.recording.url);
       state.recording = null;
+      state.score = null;
+      state.scoreError = "";
+      state.scoring = false;
       recorder.addEventListener("dataavailable", (event) => {
         if (event.data?.size) chunks.push(event.data);
       });
@@ -881,7 +1029,10 @@ export function createDictationView({ mount, showToast = () => {} } = {}) {
         const duration = Math.max(0.1, (Date.now() - state.recordStartedAt) / 1000);
         const blob = new Blob(chunks, { type: recorder.mimeType || "audio/webm" });
         const url = URL.createObjectURL(blob);
-        state.recording = { url, duration };
+        state.recording = { url, duration, blob, mimeType: recorder.mimeType || "audio/webm" };
+        state.score = null;
+        state.scoreError = "";
+        state.scoring = false;
         stopRecordingTracks();
         render();
       }, { once: true });
@@ -930,6 +1081,9 @@ export function createDictationView({ mount, showToast = () => {} } = {}) {
         state.step = 1;
         render();
         break;
+      case "change-article":
+        await changeArticle();
+        break;
       case "play-all":
         await playWholeArticle();
         break;
@@ -951,6 +1105,9 @@ export function createDictationView({ mount, showToast = () => {} } = {}) {
         break;
       case "compare-recording":
         await playOriginalFull(true);
+        break;
+      case "score-recording":
+        await scoreRecording();
         break;
       case "hint": {
         const sentence = currentSentence();
